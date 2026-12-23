@@ -45320,11 +45320,59 @@
     var mem = data.本isolate内存 && data.本isolate内存[poolId];
     var saved = data.已落盘 && data.已落盘[poolId];
     if (mem && mem.钉住 && (mem.待落盘 || !saved || !saved.钉住 || (mem.时刻 || 0) > (saved.时刻 || 0)))
-      return { pin: mem.钉住, pending: !!mem.待落盘, time: mem.时刻 || 0 };
-    if (saved && saved.钉住) return { pin: saved.钉住, pending: false, time: saved.时刻 || 0 };
+      return { pin: mem.钉住, pending: !!mem.待落盘, time: mem.时刻 || 0, verified: !!mem.已验, sunk: mem.沉尾 || [] };
+    if (saved && saved.钉住) return { pin: saved.钉住, pending: false, time: saved.时刻 || 0, verified: !!saved.已验, sunk: saved.沉尾 || [] };
     return null;
   }
-  var api = { normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  /* 池列表解析：按配置书写顺序（备选顺序），归一端点键与 Worker 一致 */
+  function parsePoolList(raw) {
+    var seg = String(raw || '').replace(/#[^,]*/g, '').split(/[,\n\r\t ]+/).map(function (x) { return x.trim().toLowerCase().split('#')[0].replace(/\.$/, ''); }).filter(Boolean);
+    var seen = {}, out = [];
+    seg.forEach(function (x) {
+      var k;
+      if (x.charAt(0) === '[') k = x.indexOf(']:') !== -1 ? x : x + ':443';
+      else { var c = (x.match(/:/g) || []).length; k = c === 0 ? x + ':443' : (c > 1 ? '[' + x + ']:443' : x); }
+      if (!seen[k]) { seen[k] = 1; out.push(k); }
+    });
+    return out;
+  }
+  /* 池视图：主=当前钉住（不在列表也单列），备选按配置顺序，沉尾/冷却标注 */
+  function buildPoolView(raw, pinState, cooldown) {
+    var list = parsePoolList(raw), sunk = (pinState && pinState.sunk) || [];
+    var rows = list.map(function (k) {
+      return { endpoint: k, role: pinState && pinState.pin === k ? '主·当前钉住' : '备选',
+        sunk: sunk.indexOf(k) !== -1, cooldownSec: cooldown && cooldown[k] ? cooldown[k] : 0 };
+    });
+    if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1)
+      rows.unshift({ endpoint: pinState.pin, role: '主·当前钉住（不在当前列表）', sunk: false, cooldownSec: 0 });
+    return rows;
+  }
+  /* AI 可达检测（面板端）：no-cors 只能判浏览器当前网络可达，判不了出口国家/账号可用 */
+  var AI_SITES = [
+    { name: 'ChatGPT', url: 'https://chatgpt.com/' },
+    { name: 'Claude', url: 'https://claude.ai/' },
+    { name: 'Gemini', url: 'https://gemini.google.com/' },
+    { name: 'Google', url: 'https://www.google.com/generate_204' },
+    { name: 'X', url: 'https://x.com/' }
+  ];
+  function checkAiSites(fetchFn, timeoutMs) {
+    return Promise.all(AI_SITES.map(function (site) {
+      var t0 = Date.now();
+      var timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('超时')); }, timeoutMs || 8000); });
+      return Promise.race([fetchFn(site.url), timeout]).then(function () {
+        return { name: site.name, ok: true, ms: Date.now() - t0 };
+      }).catch(function (e) { return { name: site.name, ok: false, ms: null, note: e.message }; });
+    }));
+  }
+  /* 开关同步进面板内存配置：currentConfig/反代 未初始化也要建，防 saveProxy 全量保存覆盖刚存的开关 */
+  function syncSwitchToCurrent(globalObj, wantPin, wantPool) {
+    if (!globalObj.currentConfig || typeof globalObj.currentConfig !== 'object') globalObj.currentConfig = {};
+    if (!globalObj.currentConfig.反代 || typeof globalObj.currentConfig.反代 !== 'object') globalObj.currentConfig.反代 = {};
+    globalObj.currentConfig.反代.钉住 = wantPin;
+    globalObj.currentConfig.反代.池优先 = wantPool;
+    return globalObj.currentConfig;
+  }
+  var api = { syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45360,7 +45408,12 @@
     '.pxs-toggle:disabled{opacity:.45;cursor:not-allowed}',
     '.pxs-switch b{font-size:14px;color:#1e293b}',
     '.pxs-switch small{display:block;color:#64748b;font-size:12px;line-height:1.6;margin-top:2px}',
-    '.pxs-note{color:#64748b;font-size:12px;line-height:1.6}'
+    '.pxs-note{color:#64748b;font-size:12px;line-height:1.6}',
+    '.pxs-pin{margin-top:12px;background:linear-gradient(135deg,#fff7ed,#ffedd5);border:1.5px solid #fed7aa;border-radius:16px;padding:12px 14px;box-sizing:border-box}',
+    '.pxs-pin b{font-size:16px;color:#9a3412;word-break:break-all}',
+    '.pxs-pool{margin-top:8px;display:flex;flex-direction:column;gap:6px}',
+    '.pxs-pool div{display:flex;justify-content:space-between;gap:8px;background:#f8fafc;border:1.5px solid #eef2f7;border-radius:12px;padding:8px 12px;font-size:13px;box-sizing:border-box}',
+    '.pxs-pool .main{border-color:#fdba74;background:#fff7ed;font-weight:600}'
   ].join('');
   function injectCss() {
     if (document.getElementById('pxsStyle')) return;
@@ -45415,7 +45468,7 @@
     var customApi = el('input', 'pxs-input-wide');
     customApi.type = 'url'; customApi.id = 'proxyipCustomCheckApi';
     customApi.placeholder = '自定义检测 API（可选，优先使用）：https://example.com/check?ip={ip}';
-    customApi.title = '填了优先用你的接口验证；{ip} 占位替换为 ip:443，不写占位自动拼 ?ip=。保存在本浏览器。';
+    customApi.title = '填了优先用你的接口验证；{ip} 占位替换为 ip:443，不写占位自动拼 ?ip=。地址明文保存在本浏览器 localStorage，勿填带高敏密钥/token 的地址。';
     try { customApi.value = localStorage.getItem('pxsCustomCheckApi') || ''; } catch (e) { /* 隐私模式 */ }
     customApi.addEventListener('change', function () {
       try {
@@ -45548,7 +45601,11 @@
         Promise.resolve(global.saveProxy()).then(function () {
           return fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-            .then(function (cfg) { done(cfg && cfg.反代 && cfg.反代.PROXYIP === targetValue); });
+            .then(function (cfg) {
+              if (cfg && cfg.反代 && typeof cfg.反代.钉住 === 'boolean')
+                syncSwitchToCurrent(global, cfg.反代.钉住, !!cfg.反代.池优先);
+              done(cfg && cfg.反代 && cfg.反代.PROXYIP === targetValue);
+            });
         }).catch(function () { done(false); });
       } else {
         applying = false; applyBtn.disabled = false;
@@ -45577,8 +45634,29 @@
       '出口钉住一个 ProxyIP 不轮换，硬失败才由备选顶替并记住。关掉则回到原版轮换竞速。');
     var pool = makeSwitch('proxyipPoolFirstSwitch', '池优先（默认关）',
       '443 流量先走 ProxyIP 池、失败回退直连，可让非 CF 站（如 Google）也走池出口。池里没有全转发端点时会拖慢，先确认池成色再开。');
-    var pinNote = el('span', 'pxs-note', '当前钉住：读取中…'); pinNote.id = 'proxyipPinStatus';
-    wrap.appendChild(pinNote);
+    var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
+    pinBox.appendChild(el('span', 'pxs-note', '当前钉住'));
+    var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
+    wrap.appendChild(pinBox);
+    var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
+    var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
+    var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', 'AI 全通检测'); aiBtn.type = 'button';
+    var aiNote = el('span', 'pxs-note', '浏览器当前网络可达性（no-cors），判不了出口国家与账号可用；须连着本节点测才代表出口。');
+    aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
+    var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
+    aiBtn.onclick = function () {
+      aiBtn.disabled = true; aiBox.innerHTML = '';
+      checkAiSites(function (url) { return fetch(url, { mode: 'no-cors', cache: 'no-store' }); }).then(function (rows) {
+        var okCount = rows.filter(function (r) { return r.ok; }).length;
+        rows.forEach(function (r) {
+          var line = el('div', r.ok ? 'main' : '');
+          line.appendChild(el('span', '', r.name));
+          line.appendChild(el('span', '', r.ok ? ('可达 ' + r.ms + 'ms') : ('不可达（' + r.note + '）')));
+          aiBox.appendChild(line);
+        });
+        aiNote.textContent = '可达 ' + okCount + '/' + rows.length + '（浏览器当前网络口径，不代表出口国家/账号可用）。';
+      }).finally(function () { aiBtn.disabled = false; });
+    };
     var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
     section.appendChild(wrap);
     var saving = false;
@@ -45596,20 +45674,28 @@
     function loadPin(cfgValue) {
       var input = document.getElementById('proxyIP');
       var poolId = normalizePoolId(cfgValue != null ? cfgValue : (input ? input.value : ''));
-      return fetch('/admin/pin.json?_t=' + Date.now(), { cache: 'no-store' })
+      return fetch('/admin/pin.json?pool=' + encodeURIComponent(poolId) + '&_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) {
           var ct = r.headers.get('content-type') || '';
           if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
           return r.json().then(function (d) { return { ok: r.ok, d: d }; });
         })
         .then(function (out) {
-          if (out.d && out.d.读取失败) { pinNote.textContent = '当前钉住：读取失败（KV 异常），不代表未钉住。'; return; }
+          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败（KV 异常），不代表未钉住')); poolBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
-          pinNote.textContent = st
-            ? '当前钉住：' + st.pin + (st.pending ? '（已顶替、待落盘）' : '')
-            : '当前钉住：无记录（还没流量走过或未落盘）。';
+          pinMain.innerHTML = '';
+          pinMain.appendChild(el('b', '', st ? st.pin : '无记录（还没流量走过或未落盘）'));
+          if (st) pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验真' : '暂定钉·未验真') + ' · ' + (st.pending ? '待落盘' : '已落盘')));
+          poolBox.innerHTML = '';
+          var cd = (out.d && out.d.本isolate冷却 && out.d.本isolate冷却[poolId]) || {};
+          buildPoolView(cfgValue, st, cd).forEach(function (r) {
+            var line = el('div', r.role.indexOf('主') === 0 ? 'main' : '');
+            line.appendChild(el('span', '', r.endpoint));
+            line.appendChild(el('span', 'pxs-note', r.role + (r.sunk ? ' · 沉尾' : '') + (r.cooldownSec ? ' · 冷却 ' + r.cooldownSec + 's' : '')));
+            poolBox.appendChild(line);
+          });
         })
-        .catch(function (e) { pinNote.textContent = e && e.message === '会话过期' ? '当前钉住：会话过期，刷新面板重新登录。' : '当前钉住：接口不可用（Worker 未更新到含 pin 接口的版本）。'; });
+        .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '接口不可用（Worker 未更新）')); });
     }
     global.__pxsRefreshPin = loadPin;
     load().then(function (cfg) { loadPin(cfg && cfg.反代 ? cfg.反代.PROXYIP : ''); }).catch(function (e) {
@@ -45634,10 +45720,7 @@
         .then(function (cfg) {
           var st = readSwitchState(cfg);
           if (st.pin !== wantPin || st.poolFirst !== wantPool) throw new Error('回读不一致');
-          if (global.currentConfig && global.currentConfig.反代) {
-            global.currentConfig.反代.钉住 = wantPin;
-            global.currentConfig.反代.池优先 = wantPool;
-          }
+          syncSwitchToCurrent(global, wantPin, wantPool);
           note.textContent = '已保存：钉住' + (wantPin ? '开' : '关') + '、池优先' +
             (wantPool ? '开' : '关') + '，最长约 60 秒生效，不用更新订阅。';
         })
