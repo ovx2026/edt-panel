@@ -45303,7 +45303,28 @@
     }
     return out;
   }
-  var api = { buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  /* 池标识归一：与 Worker 反代池标识同一规则，面板据此匹配当前池钉住 */
+  function normalizePoolId(raw) {
+    var seg = String(raw || '').split(/[,\n\r\t ]+/).map(function (x) { return x.trim().toLowerCase().split('#')[0].replace(/\.$/, ''); }).filter(Boolean);
+    var norm = seg.map(function (x) {
+      if (x.charAt(0) === '[') return x.indexOf(']:') !== -1 ? x : x + ':443';
+      var colons = (x.match(/:/g) || []).length;
+      if (colons === 0) return x + ':443';
+      if (colons > 1) return '[' + x + ']:443';
+      return x;
+    });
+    return 'v2:' + Array.from(new Set(norm)).sort().join(',');
+  }
+  /* 从 /admin/pin.json 返回里挑当前池钉住：内存待落盘优先于已落盘 */
+  function pickPinState(data, poolId) {
+    if (!data || typeof data !== 'object') return null;
+    var mem = data.本isolate内存 && data.本isolate内存[poolId];
+    if (mem && mem.钉住) return { pin: mem.钉住, pending: !!mem.待落盘, time: mem.时刻 || 0 };
+    var saved = data.已落盘 && data.已落盘[poolId];
+    if (saved && saved.钉住) return { pin: saved.钉住, pending: false, time: saved.时刻 || 0 };
+    return null;
+  }
+  var api = { normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45554,6 +45575,8 @@
       '出口钉住一个 ProxyIP 不轮换，硬失败才由备选顶替并记住。关掉则回到原版轮换竞速。');
     var pool = makeSwitch('proxyipPoolFirstSwitch', '池优先（默认关）',
       '443 流量先走 ProxyIP 池、失败回退直连，可让非 CF 站（如 Google）也走池出口。池里没有全转发端点时会拖慢，先确认池成色再开。');
+    var pinNote = el('span', 'pxs-note', '当前钉住：读取中…'); pinNote.id = 'proxyipPinStatus';
+    wrap.appendChild(pinNote);
     var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
     section.appendChild(wrap);
     var saving = false;
@@ -45568,6 +45591,21 @@
           return cfg;
         });
     }
+    function loadPin() {
+      var input = document.getElementById('proxyIP');
+      var poolId = normalizePoolId(input ? input.value : '');
+      return fetch('/admin/pin.json?_t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (out) {
+          if (out.d && out.d.读取失败) { pinNote.textContent = '当前钉住：读取失败（KV 异常），不代表未钉住。'; return; }
+          var st = pickPinState(out.d, poolId);
+          pinNote.textContent = st
+            ? '当前钉住：' + st.pin + (st.pending ? '（已顶替、待落盘）' : '')
+            : '当前钉住：无记录（还没流量走过或未落盘）。';
+        })
+        .catch(function () { pinNote.textContent = '当前钉住：接口不可用（Worker 未更新到含 pin 接口的版本）。'; });
+    }
+    loadPin();
     load().catch(function (e) {
       note.textContent = '开关状态读取失败（' + e.message + '），未改动配置，刷新面板重试。';
     });
