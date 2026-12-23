@@ -45225,7 +45225,25 @@
     cfg.反代.钉住 = !!pin; cfg.反代.池优先 = !!poolFirst;
     return cfg;
   }
-  var api = { readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  /* 检测 API 后端故障判定：探针一条即知，不必 60 条全撞故障 */
+  function isBackendFault(r) { return !!r && r.note === '检测API后端故障'; }
+  /* 目录直选兜底：按 ASN 轮转取样，避免前 8 个全是同一机房段 */
+  function pickDiverse(cands, cap) {
+    var byAsn = {}, order = [];
+    cands.forEach(function (c) { var k = String(c.asn || c.city || '');
+      if (!byAsn[k]) { byAsn[k] = []; order.push(k); } byAsn[k].push(c); });
+    var out = [], i = 0;
+    while (out.length < Math.min(cap, cands.length)) {
+      var progressed = false;
+      for (var j = 0; j < order.length && out.length < cap; j++) {
+        var q = byAsn[order[j]];
+        if (q.length) { out.push(q.shift()); progressed = true; }
+      }
+      if (!progressed) break; i++;
+    }
+    return out;
+  }
+  var api = { isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45235,6 +45253,38 @@
   global.ProxyIPScreen = api;
 
   /* ---------- 面板 UI（仅浏览器） ---------- */
+  var CSS = [
+    '.pxs-btn{appearance:none;border:0;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;background:linear-gradient(135deg,#ff9a3d,#f97316);color:#fff;box-shadow:0 4px 14px rgba(249,115,22,.35);width:auto;flex:none}',
+    '.pxs-btn:disabled{opacity:.45;box-shadow:none;cursor:not-allowed}',
+    '.pxs-btn-ghost{background:#fff;color:#334155;border:1.5px solid #e2e8f0;box-shadow:none}',
+    '.pxs-btn-blue{background:linear-gradient(135deg,#2563eb,#1d4ed8);box-shadow:0 4px 14px rgba(37,99,235,.3)}',
+    '.pxs-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:2000000001;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}',
+    '.pxs-card{background:#fff;color:#1e293b;border-radius:20px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:20px;box-sizing:border-box;font-size:14px;box-shadow:0 24px 60px rgba(15,23,42,.25)}',
+    '.pxs-card h3{margin:0 0 8px;font-size:17px}',
+    '.pxs-warn{color:#64748b;line-height:1.6;margin:0 0 14px;font-size:13px}',
+    '.pxs-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
+    '.pxs-input{width:76px!important;flex:none!important;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:12px;font-size:14px;box-sizing:border-box;background:#f8fafc;color:#1e293b}',
+    '.pxs-status{min-height:20px;line-height:1.6;color:#475569;margin:12px 0 4px}',
+    '.pxs-item{display:flex;gap:10px;padding:10px 12px;align-items:center;border:1.5px solid #eef2f7;border-radius:14px;margin-top:8px;cursor:pointer;box-sizing:border-box}',
+    '.pxs-item input[type=checkbox]{width:20px!important;height:20px!important;flex:none!important;accent-color:#f97316;margin:0}',
+    '.pxs-item.off{opacity:.45}',
+    '.pxs-apply{width:100%;margin-top:16px;padding:13px;border-radius:14px}',
+    '.pxs-switch-wrap{margin-top:12px;display:flex;flex-direction:column;gap:10px}',
+    '.pxs-switch{display:flex;gap:12px;align-items:flex-start;background:#f8fafc;border:1.5px solid #eef2f7;border-radius:16px;padding:12px 14px;box-sizing:border-box}',
+    '.pxs-toggle{appearance:none;border:0;flex:none;width:52px;height:30px;border-radius:999px;background:#cbd5e1;position:relative;cursor:pointer;padding:0;margin-top:2px;transition:background .2s}',
+    '.pxs-toggle::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(15,23,42,.25);transition:left .2s}',
+    '.pxs-toggle[aria-checked=true]{background:linear-gradient(135deg,#ff9a3d,#f97316)}',
+    '.pxs-toggle[aria-checked=true]::after{left:25px}',
+    '.pxs-toggle:disabled{opacity:.45;cursor:not-allowed}',
+    '.pxs-switch b{font-size:14px;color:#1e293b}',
+    '.pxs-switch small{display:block;color:#64748b;font-size:12px;line-height:1.6;margin-top:2px}',
+    '.pxs-note{color:#64748b;font-size:12px;line-height:1.6}'
+  ].join('');
+  function injectCss() {
+    if (document.getElementById('pxsStyle')) return;
+    var st = document.createElement('style'); st.id = 'pxsStyle'; st.textContent = CSS;
+    document.head.appendChild(st);
+  }
   function el(tag, cls, text) { var e = document.createElement(tag);
     if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function checkOne(cand, signal) {
@@ -45250,80 +45300,92 @@
       .finally(function () { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); });
   }
   function openModal() {
-    if (document.getElementById('proxyipScreenModal')) return; /* 重复点击不叠开 */
-    var overlay = el('div'); overlay.id = 'proxyipScreenModal';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000000001;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
-    var box = el('div');
-    box.style.cssText = 'background:#1f2430;color:#e8eaf0;border-radius:14px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:18px;box-sizing:border-box;font-size:14px';
-    box.appendChild(el('h3', '', '筛选 ProxyIP（浏览器筛选 · 外部 API 验证）'));
-    var warn = el('p', '', '说明：候选来自公共目录，验证走外部检测 API，只判连通与出口，判不了全转发成色（带 Google/Gemini 是否成立要真机验）。筛选与拨测都不经过你的 Worker。');
-    warn.style.cssText = 'opacity:.8;line-height:1.5'; box.appendChild(warn);
-    var row = el('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center';
-    var country = el('input'); country.value = 'US'; country.maxLength = 2;
-    country.title = '国家代码'; country.style.cssText = 'width:64px;padding:8px;border-radius:8px';
-    var limit = el('input'); limit.type = 'number'; limit.value = '60'; limit.min = '1'; limit.max = '500';
-    limit.title = '最多验证数量'; limit.style.cssText = 'width:80px;padding:8px;border-radius:8px';
-    var startBtn = el('button', '', '开始筛选'); var cancelBtn = el('button', '', '取消');
-    cancelBtn.disabled = true;
-    var closeBtn = el('button', '', '关闭');
+    injectCss();
+    if (document.getElementById('proxyipScreenModal')) return;
+    var overlay = el('div', 'pxs-overlay'); overlay.id = 'proxyipScreenModal';
+    var box = el('div', 'pxs-card');
+    box.appendChild(el('h3', '', '筛选 ProxyIP'));
+    box.appendChild(el('p', 'pxs-warn',
+      '候选来自 cmliu 公共目录（每日验证更新）。优先走外部检测 API 实时验证；API 故障时自动切目录直选（未实时验证，写回后请真机验出口，钉住顶替会兜底换备选）。筛选与拨测都不经过你的 Worker，只判连通与出口，判不了全转发成色。'));
+    var row = el('div', 'pxs-row');
+    var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
+    var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
+    limit.min = '1'; limit.max = '500'; limit.title = '最多验证/展示数量';
+    var startBtn = el('button', 'pxs-btn', '开始筛选');
+    var cancelBtn = el('button', 'pxs-btn pxs-btn-ghost', '取消'); cancelBtn.disabled = true;
+    var closeBtn = el('button', 'pxs-btn pxs-btn-ghost', '关闭');
     [country, limit, startBtn, cancelBtn, closeBtn].forEach(function (n) { row.appendChild(n); });
     box.appendChild(row);
-    var status = el('p', '', ''); status.style.cssText = 'min-height:20px;line-height:1.5'; box.appendChild(status);
+    var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var list = el('div'); box.appendChild(list);
-    var applyBtn = el('button', '', '写回选中（最多 ' + MAX_APPLY + ' 个，第一个钉住、其余备选）');
-    applyBtn.disabled = true; applyBtn.style.cssText = 'margin-top:12px;padding:10px 14px;border-radius:10px';
-    box.appendChild(applyBtn);
+    var applyBtn = el('button', 'pxs-btn pxs-btn-blue pxs-apply',
+      '写回选中（最多 ' + MAX_APPLY + ' 个，第一个钉住、其余备选）');
+    applyBtn.disabled = true; box.appendChild(applyBtn);
     overlay.appendChild(box); document.body.appendChild(overlay);
     var ctrl = null, sorted = [];
     function close() { if (ctrl) ctrl.abort(); overlay.remove(); }
     closeBtn.onclick = close;
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
     cancelBtn.onclick = function () { if (ctrl) ctrl.abort(); };
+    function renderList(direct) {
+      list.innerHTML = '';
+      sorted.forEach(function (r, i) {
+        var line = el('label', 'pxs-item' + (r.ok ? '' : ' off'));
+        var cb = el('input'); cb.type = 'checkbox'; cb.disabled = !r.ok;
+        cb.checked = r.ok && i < MAX_APPLY; cb.dataset.idx = i;
+        line.appendChild(cb);
+        line.appendChild(el('span', '', buildCheckTarget(r) + ' ' + (r.city || '') +
+          (direct ? ' · 目录候选·未实时验证'
+            : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note))));
+        list.appendChild(line);
+      });
+      applyBtn.disabled = !sorted.some(function (r) { return r.ok; });
+    }
     startBtn.onclick = function () {
       startBtn.disabled = true; cancelBtn.disabled = false; applyBtn.disabled = true;
       list.innerHTML = ''; sorted = [];
       status.textContent = '正在拉取公共目录…';
       ctrl = new AbortController();
+      var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
       fetch(DIRECTORY_URL, { signal: ctrl.signal, cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (data) {
           var cands = filterCandidates(data, country.value.trim().toUpperCase());
           if (!cands.length) { status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
-          var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
-          cands = cands.slice(0, cap);
-          status.textContent = '候选 ' + cands.length + ' 个，外部 API 验证中（并发 ' + MAX_CONCURRENT + '）…';
-          return verifyAll(cands, checkOne, function (done, total) {
-            status.textContent = '验证进度 ' + done + '/' + total;
-          }, ctrl.signal);
+          cands = pickDiverse(cands, cap);
+          status.textContent = '候选 ' + cands.length + ' 个，先探检测 API…';
+          /* 先探一条：后端故障就整批切目录直选，不让 60 条全撞故障 */
+          return checkOne(cands[0], ctrl.signal).then(function (probe) {
+            if (isBackendFault(probe)) {
+              sorted = cands.map(function (c) { return { ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '目录直选' }; });
+              status.textContent = '检测 API 后端故障，已切目录直选：以下为目录每日验证过的候选，未实时验证。勾选写回后请更新订阅真机验出口。';
+              renderList(true); return null;
+            }
+            status.textContent = '外部 API 验证中（并发 ' + MAX_CONCURRENT + '）…';
+            return verifyAll(cands.slice(1), checkOne, function (done, total) {
+              status.textContent = '验证进度 ' + (done + 1) + '/' + (total + 1);
+            }, ctrl.signal).then(function (out) {
+              out.results.unshift(probe); return out;
+            });
+          }, function () {
+            sorted = cands.map(function (c) { return { ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '目录直选' }; });
+            status.textContent = '检测 API 连不上，已切目录直选：以下为目录每日验证过的候选，未实时验证。勾选写回后请真机验出口。';
+            renderList(true); return null;
+          });
         })
         .then(function (out) {
           if (!out) return;
           if (out.cancelled) { status.textContent = '已取消，未写回任何配置。'; return; }
           sorted = sortResults(out.results);
           var okCount = sorted.filter(function (r) { return r.ok; }).length;
-          if (!okCount) {
-            var fault = sorted.filter(function (r) { return r.note === '检测API后端故障'; }).length;
-            status.textContent = fault
-              ? '检测API后端故障（' + fault + '/' + sorted.length + ' 条返回后端故障），不是候选全灭，未写回。等 API 恢复后重试。'
-              : '零可用候选：该批候选全灭，未写回。换地区或稍后重试。';
-            return;
-          }
+          if (!okCount) { status.textContent = '零可用候选：该批候选全灭，未写回。换地区或稍后重试。'; return; }
           status.textContent = '可用 ' + okCount + '/' + sorted.length + '，按延迟排序。勾选后写回。';
-          sorted.forEach(function (r, i) {
-            var line = el('label'); line.style.cssText = 'display:flex;gap:8px;padding:6px 0;align-items:center;opacity:' + (r.ok ? 1 : .45);
-            var cb = el('input'); cb.type = 'checkbox'; cb.disabled = !r.ok;
-            cb.checked = r.ok && i < MAX_APPLY; cb.dataset.idx = i;
-            line.appendChild(cb);
-            line.appendChild(el('span', '', buildCheckTarget(r) + ' ' + (r.city || '') +
-              (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)));
-            list.appendChild(line);
-          });
-          applyBtn.disabled = false;
+          renderList(false);
         })
         .catch(function (e) {
           status.textContent = (ctrl && ctrl.signal.aborted)
             ? '已取消，未写回任何配置。'
-            : '目录或检测 API 拉取失败（' + e.message + '），未写回。检查网络后重试。';
+            : '目录拉取失败（' + e.message + '），未写回。检查网络后重试。';
         })
         .finally(function () { startBtn.disabled = false; cancelBtn.disabled = true; ctrl = null; });
     };
@@ -45334,7 +45396,7 @@
       list.querySelectorAll('input[type=checkbox]:checked').forEach(function (cb) {
         picked.push(sorted[Number(cb.dataset.idx)]);
       });
-      if (!picked.length) { status.textContent = '先勾选至少一个可用 IP。'; return; }
+      if (!picked.length) { status.textContent = '先勾选至少一个 IP。'; return; }
       if (picked.length > MAX_APPLY) { status.textContent = '最多写回 ' + MAX_APPLY + ' 个，请减少勾选。'; return; }
       var input = document.getElementById('proxyIP');
       var auto = document.getElementById('autoProxy');
@@ -45345,8 +45407,6 @@
       input.value = targetValue;
       if (auto) auto.checked = false;
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      /* 复用面板现有保存：saveProxy() 读输入框写 currentConfig.反代.PROXYIP
-       * 并 POST /admin/config.json；失败时面板 toast 报错，这里回滚输入框 */
       var done = function (okSave) {
         applying = false; applyBtn.disabled = false;
         if (okSave) { status.textContent = '已写回并保存：' + targetValue + '。请更新订阅后验证出口。'; }
@@ -45356,13 +45416,9 @@
       };
       if (typeof global.saveProxy === 'function') {
         Promise.resolve(global.saveProxy()).then(function () {
-          /* saveProxy 内部吞错只 toast；回读 config.json 核对字段判成败 */
           return fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-            .then(function (cfg) {
-              var saved = cfg && cfg.反代 && cfg.反代.PROXYIP;
-              done(saved === targetValue);
-            });
+            .then(function (cfg) { done(cfg && cfg.反代 && cfg.反代.PROXYIP === targetValue); });
         }).catch(function () { done(false); });
       } else {
         applying = false; applyBtn.disabled = false;
@@ -45371,24 +45427,27 @@
     };
   }
   function mountSwitches(section) {
+    injectCss();
     if (document.getElementById('proxyipPinSwitch')) return;
-    var wrap = el('div'); wrap.id = 'proxyipSwitchWrap';
-    wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:8px;font-size:14px';
+    var wrap = el('div', 'pxs-switch-wrap'); wrap.id = 'proxyipSwitchWrap';
     function makeSwitch(id, label, hint) {
-      var line = el('label'); line.style.cssText = 'display:flex;gap:8px;align-items:flex-start;cursor:pointer';
-      var cb = el('input'); cb.type = 'checkbox'; cb.id = id; cb.disabled = true;
-      cb.style.cssText = 'margin-top:2px';
-      var text = el('span', '', label);
-      var small = el('span', '', hint); small.style.cssText = 'display:block;opacity:.75;font-size:12px;line-height:1.5';
-      text.appendChild(small); line.appendChild(cb); line.appendChild(text);
-      wrap.appendChild(line); return cb;
+      var line = el('div', 'pxs-switch');
+      var btn = el('button', 'pxs-toggle'); btn.type = 'button'; btn.id = id;
+      btn.setAttribute('role', 'switch'); btn.setAttribute('aria-checked', 'false');
+      btn.setAttribute('aria-label', label); btn.disabled = true;
+      var text = el('div'); text.appendChild(el('b', '', label));
+      text.appendChild(el('small', '', hint));
+      line.appendChild(btn); line.appendChild(text); wrap.appendChild(line);
+      return { btn: btn,
+        get checked() { return btn.getAttribute('aria-checked') === 'true'; },
+        set checked(v) { btn.setAttribute('aria-checked', v ? 'true' : 'false'); },
+        set disabled(v) { btn.disabled = !!v; } };
     }
-    var pinCb = makeSwitch('proxyipPinSwitch', '钉住顶替（默认开）',
+    var pin = makeSwitch('proxyipPinSwitch', '钉住顶替（默认开）',
       '出口钉住一个 ProxyIP 不轮换，硬失败才由备选顶替并记住。关掉则回到原版轮换竞速。');
-    var poolCb = makeSwitch('proxyipPoolFirstSwitch', '池优先（默认关）',
+    var pool = makeSwitch('proxyipPoolFirstSwitch', '池优先（默认关）',
       '443 流量先走 ProxyIP 池、失败回退直连，可让非 CF 站（如 Google）也走池出口。池里没有全转发端点时会拖慢，先确认池成色再开。');
-    var note = el('span', '', '开关读取中…');
-    note.style.cssText = 'opacity:.75;font-size:12px;line-height:1.5'; wrap.appendChild(note);
+    var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
     section.appendChild(wrap);
     var saving = false;
     function load() {
@@ -45396,8 +45455,8 @@
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
           var st = readSwitchState(cfg);
-          pinCb.checked = st.pin; poolCb.checked = st.poolFirst;
-          pinCb.disabled = poolCb.disabled = false;
+          pin.checked = st.pin; pool.checked = st.poolFirst;
+          pin.disabled = pool.disabled = false;
           note.textContent = '开关保存后最长约 60 秒生效（Worker 缓存刷新），不用更新订阅。';
           return cfg;
         });
@@ -45405,13 +45464,10 @@
     load().catch(function (e) {
       note.textContent = '开关状态读取失败（' + e.message + '），未改动配置，刷新面板重试。';
     });
-    function save(changedCb) {
+    function save(changed) {
       if (saving) return;
-      saving = true; pinCb.disabled = poolCb.disabled = true;
-      var wantPin = pinCb.checked, wantPool = poolCb.checked;
-      /* 现有保存流程：GET 全量配置 -> 改反代两字段 -> POST /admin/config.json
-       * -> 回读核对。每次现拉现改，不拿面板内存里的旧 currentConfig 全量覆盖，
-       * 防把别处刚保存的字段冲掉；成功后同步 currentConfig 保持面板一致。 */
+      saving = true; pin.disabled = pool.disabled = true;
+      var wantPin = pin.checked, wantPool = pool.checked;
       fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
@@ -45437,22 +45493,22 @@
         .catch(function (e) {
           note.textContent = '开关保存失败（' + e.message + '），正在恢复显示为线上实际值…';
           return load().catch(function () {
-            changedCb.checked = !changedCb.checked;
-            note.textContent = '开关保存失败且回读失败，已恢复勾选，未确认改动线上配置。';
+            changed.checked = !changed.checked;
+            note.textContent = '开关保存失败且回读失败，已恢复开关，未确认改动线上配置。';
           });
         })
-        .finally(function () { saving = false; pinCb.disabled = poolCb.disabled = false; });
+        .finally(function () { saving = false; pin.disabled = pool.disabled = false; });
     }
-    pinCb.onchange = function () { save(pinCb); };
-    poolCb.onchange = function () { save(poolCb); };
+    pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
+    pool.btn.onclick = function () { if (!saving) { pool.checked = !pool.checked; save(pool); } };
   }
   function mount() {
+    injectCss();
     var section = document.getElementById('proxyIPSection');
     if (!section) return;
     if (!document.getElementById('proxyipScreenBtn')) {
-      var btn = el('button', '', '筛选 ProxyIP');
-      btn.type = 'button'; btn.id = 'proxyipScreenBtn';
-      btn.style.cssText = 'margin-top:8px;padding:8px 14px;border-radius:10px;cursor:pointer';
+      var btn = el('button', 'pxs-btn', '筛选 ProxyIP');
+      btn.type = 'button'; btn.id = 'proxyipScreenBtn'; btn.style.marginTop = '10px';
       btn.onclick = openModal;
       section.appendChild(btn);
     }
