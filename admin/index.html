@@ -45104,7 +45104,7 @@
 
 	</script>
 <script>
-/* ProxyIP 面板筛选 + 钉住/池优先开关（原创模块，注入 EDT 面板 ProxyIP 配置区）
+/* ProxyIP 面板筛选 + 锁定 IP 开关（原创模块，注入 EDT 面板 ProxyIP 配置区）
  * 逻辑与 EDT 原生一致避封控：筛选在浏览器跑，验证走外部检测 API，
  * 结果写回面板 ProxyIP 字段；筛选零批量拨测。逐IP全通检测为手动单次：
  * 面板串行调 Worker /admin/checkip（单IP单目标、限速、TLS探针），非批量筛选。
@@ -45269,18 +45269,17 @@
   }
   /* 层故障判定：后端故障/格式不识别才切下一层；判出不可用是接口正常工作 */
   function isLayerFault(r) { return isBackendFault(r) || !!(r && r.unrecognized); }
-  /* 钉住/池优先开关：读写 config.反代.钉住 / 反代.池优先 布尔字段。
-   * 未设置/非布尔时显示默认值（钉住开、池优先关，与 Worker env 回落一致）；
-   * Worker 侧面板布尔优先于 env EDT_PIN/EDT_POOL_FIRST，保存后最长约 60 秒生效。 */
+  /* 锁定开关：只读写 config.反代.钉住 一个布尔字段（面板唯一真源）。
+   * 未设置/非布尔显示默认开（锁定的 IP 坏了自动换备选池里的，是设计初衷）；
+   * 保存后最长约 60 秒生效。旧配置残留的池优先字段写入时顺手清掉。 */
   function readSwitchState(cfg) {
     var r = (cfg && typeof cfg === 'object' && cfg.反代 && typeof cfg.反代 === 'object') ? cfg.反代 : {};
-    return { pin: typeof r.钉住 === 'boolean' ? r.钉住 : true,
-             poolFirst: typeof r.池优先 === 'boolean' ? r.池优先 : false };
+    return { pin: typeof r.钉住 === 'boolean' ? r.钉住 : true };
   }
-  function applySwitchState(cfg, pin, poolFirst) {
+  function applySwitchState(cfg, pin) {
     if (!cfg || typeof cfg !== 'object') cfg = {};
     if (!cfg.反代 || typeof cfg.反代 !== 'object') cfg.反代 = {};
-    cfg.反代.钉住 = !!pin; cfg.反代.池优先 = !!poolFirst;
+    cfg.反代.钉住 = !!pin; delete cfg.反代.池优先;
     return cfg;
   }
   /* 检测 API 后端故障判定：探针一条即知，不必 60 条全撞故障 */
@@ -45315,7 +45314,7 @@
     });
     return 'v2:' + Array.from(new Set(norm)).sort().join(',');
   }
-  /* 从 /admin/pin.json 返回里挑当前池钉住：内存待落盘优先于已落盘 */
+  /* 从 /admin/pin.json 返回里挑当前锁定 IP：内存待落盘优先于已落盘 */
   function pickPinState(data, poolId) {
     if (!data || typeof data !== 'object') return null;
     var mem = data.本isolate内存 && data.本isolate内存[poolId];
@@ -45337,15 +45336,15 @@
     });
     return out;
   }
-  /* 池视图：主=当前钉住（不在列表也单列），备选按配置顺序，沉尾/冷却标注 */
-  function buildPoolView(raw, pinState, cooldown) {
+  /* 池视图：当前锁定 IP 单列标注，其余是备选池；曾被替换下的标注 sunk */
+  function buildPoolView(raw, pinState) {
     var list = parsePoolList(raw), sunk = (pinState && pinState.sunk) || [];
     var rows = list.map(function (k) {
-      return { endpoint: k, role: pinState && pinState.pin === k ? '主·当前钉住' : '备选',
-        sunk: sunk.indexOf(k) !== -1, cooldownSec: cooldown && cooldown[k] ? cooldown[k] : 0 };
+      return { endpoint: k, role: pinState && pinState.pin === k ? '当前锁定 IP' : '备选',
+        sunk: sunk.indexOf(k) !== -1 };
     });
     if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1)
-      rows.unshift({ endpoint: pinState.pin, role: '主·当前钉住（不在当前列表）', sunk: false, cooldownSec: 0 });
+      rows.unshift({ endpoint: pinState.pin, role: '当前锁定 IP（不在当前列表）', sunk: false });
     return rows;
   }
   /* AI 可达检测（面板端）：no-cors 只能判浏览器当前网络可达，判不了出口国家/账号可用 */
@@ -45394,20 +45393,15 @@
     });
     return chain.then(function () { return rows; });
   }
-  /* 设钉写回顺序：选中端点排队首、其余保持配置顺序（池标识不变，钉住另走 setpin） */
-  function buildReorderedPool(raw, chosen) {
-    var list = parsePoolList(raw);
-    return [chosen].concat(list.filter(function (k) { return k !== chosen; })).join(',');
-  }
   /* 开关同步进面板内存配置：currentConfig/反代 未初始化也要建，防 saveProxy 全量保存覆盖刚存的开关 */
-  function syncSwitchToCurrent(globalObj, wantPin, wantPool) {
+  function syncSwitchToCurrent(globalObj, wantPin) {
     if (!globalObj.currentConfig || typeof globalObj.currentConfig !== 'object') globalObj.currentConfig = {};
     if (!globalObj.currentConfig.反代 || typeof globalObj.currentConfig.反代 !== 'object') globalObj.currentConfig.反代 = {};
     globalObj.currentConfig.反代.钉住 = wantPin;
-    globalObj.currentConfig.反代.池优先 = wantPool;
+    delete globalObj.currentConfig.反代.池优先;
     return globalObj.currentConfig;
   }
-  var api = { checkPoolIps: checkPoolIps, buildReorderedPool: buildReorderedPool, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  var api = { checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45515,7 +45509,7 @@
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var list = el('div'); box.appendChild(list);
     var applyBtn = el('button', 'pxs-btn pxs-btn-blue pxs-apply',
-      '写回选中（最多 ' + MAX_APPLY + ' 个，第一个钉住、其余备选）');
+      '写回选中（最多 ' + MAX_APPLY + ' 个，进备选池；锁定 IP 在上方单独设）');
     applyBtn.disabled = true; box.appendChild(applyBtn);
     overlay.appendChild(box); document.body.appendChild(overlay);
     var ctrl = null, sorted = [];
@@ -45638,7 +45632,7 @@
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then(function (cfg) {
               if (cfg && cfg.反代 && typeof cfg.反代.钉住 === 'boolean')
-                syncSwitchToCurrent(global, cfg.反代.钉住, !!cfg.反代.池优先);
+                syncSwitchToCurrent(global, cfg.反代.钉住);
               done(cfg && cfg.反代 && cfg.反代.PROXYIP === targetValue);
             });
         }).catch(function () { done(false); });
@@ -45665,18 +45659,16 @@
         set checked(v) { btn.setAttribute('aria-checked', v ? 'true' : 'false'); },
         set disabled(v) { btn.disabled = !!v; } };
     }
-    var pin = makeSwitch('proxyipPinSwitch', '钉住顶替（默认开）',
-      '出口钉住一个 ProxyIP 不轮换，硬失败才由备选顶替并记住。关掉则回到原版轮换竞速。');
-    var pool = makeSwitch('proxyipPoolFirstSwitch', '池优先（默认关）',
-      '443 流量先走 ProxyIP 池、失败回退直连，可让非 CF 站（如 Google）也走池出口。池里没有全转发端点时会拖慢，先确认池成色再开。');
+    var pin = makeSwitch('proxyipPinSwitch', '锁定 IP 自动替换（默认开）',
+      '直连先行、直连失败走池；走池先用锁定的 IP，它坏了自动换备选池里的并记住新锁定。关掉回到原版轮换。');
     var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
-    pinBox.appendChild(el('span', 'pxs-note', '当前钉住'));
+    pinBox.appendChild(el('span', 'pxs-note', '当前锁定 IP'));
     var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
     wrap.appendChild(pinBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
     var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
     var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐IP AI全通检测'); aiBtn.type = 'button';
-    var aiNote = el('span', 'pxs-note', '手动单次：逐个IP串行测五站（Worker真拨TLS探针、限速），非批量筛选、不自动跑。测的是每个IP本身带不带得动这五站。');
+    var aiNote = el('span', 'pxs-note', '手动单次：逐个IP串行测五站（Worker真拨TLS探针、限速），非批量筛选、不自动跑。x/5 只测通不通，测不了出口是不是它本身：设为锁定后请刷 IP 检测站核对出口=锁定 IP 且多次不变，出口跳变就换一颗。');
     aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
     var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
     var currentPoolRaw = '';
@@ -45695,32 +45687,20 @@
         });
     }
     function setPin(ep, verified, btn) {
+      /* 设锁定只写 KV 锁定记录（setpin），不重排池列表：列表顺序与锁定记录单真源 */
       btn.disabled = true;
-      var input = document.getElementById('proxyIP');
-      var auto = document.getElementById('autoProxy');
-      var targetValue = buildReorderedPool(currentPoolRaw, ep);
-      var prevValue = input ? input.value : '', prevAuto = auto ? auto.checked : false;
-      function rollback(msg) {
-        if (input) { input.value = prevValue; input.dispatchEvent(new Event('change', { bubbles: true })); }
-        if (auto) auto.checked = prevAuto;
-        aiNote.textContent = msg; btn.disabled = false;
-      }
-      if (input) { input.value = targetValue; if (auto) auto.checked = false;
-        input.dispatchEvent(new Event('change', { bubbles: true })); }
-      var saveList = (typeof global.saveProxy === 'function')
-        ? Promise.resolve(global.saveProxy()) : Promise.resolve();
-      saveList.then(function () {
-        return fetch('/admin/setpin', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pool: normalizePoolId(targetValue), pin: ep, verified: !!verified }) });
-      }).then(function (r) {
+      fetch('/admin/setpin', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pool: normalizePoolId(currentPoolRaw), pin: ep, verified: !!verified }) })
+      .then(function (r) {
         var ct = r.headers.get('content-type') || '';
         if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
         return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; });
       }).then(function () {
-        currentPoolRaw = targetValue;
-        aiNote.textContent = '已设为钉住：' + ep + '（列表队首+钉住记录），更新订阅后出口即锁它。';
-        if (global.__pxsRefreshPin) global.__pxsRefreshPin(targetValue);
-      }).catch(function (e) { rollback('设钉失败（' + e.message + '），已回滚列表。'); });
+        aiNote.textContent = '已设为锁定 IP：' + ep + '。更新订阅后出口锁它；请刷 IP 检测站核对出口就是它本身且多次不变。';
+        if (global.__pxsRefreshPin) global.__pxsRefreshPin(currentPoolRaw);
+      }).catch(function (e) {
+        aiNote.textContent = '设锁定失败（' + e.message + '），未改动锁定记录。';
+      }).finally(function () { btn.disabled = false; });
     }
     aiBtn.onclick = function () {
       var endpoints = parsePoolList(currentPoolRaw);
@@ -45733,7 +45713,7 @@
         head.appendChild(el('span', '', ep));
         var score = el('span', 'pxs-note', '待测…'); head.appendChild(score);
         var detail = el('span', 'pxs-note', '');
-        var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为钉住'); pinBtn.type = 'button';
+        var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为锁定 IP'); pinBtn.type = 'button';
         pinBtn.style.display = 'none'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
         line.appendChild(head); line.appendChild(detail); line.appendChild(pinBtn);
         aiBox.appendChild(line);
@@ -45753,11 +45733,11 @@
           var ui = rowEls[r.endpoint];
           if (r.okCount === AI_TARGETS.length) ui.line.className = 'main';
           ui.pinBtn.style.display = '';
-          ui.pinBtn.textContent = r.okCount === AI_TARGETS.length ? '设为钉住（全通）' : '设为钉住';
+          ui.pinBtn.textContent = r.okCount === AI_TARGETS.length ? '设为锁定 IP（全通）' : '设为锁定 IP';
           ui.pinBtn.onclick = function () { setPin(r.endpoint, r.okCount === AI_TARGETS.length, ui.pinBtn); };
         });
         aiNote.textContent = full.length
-          ? '全通 ' + full.length + ' 个：' + full.map(function (r) { return r.endpoint; }).join('、') + '。点「设为钉住」锁定出口。'
+          ? '全通 ' + full.length + ' 个：' + full.map(function (r) { return r.endpoint; }).join('、') + '。点「设为锁定 IP」锁定出口，并刷 IP 检测站核对出口=它本身。'
           : '没有5/5全通的IP。换一批筛选再测，或选分数最高的先顶着。';
       }).catch(function (e) {
         aiNote.textContent = '检测中断（' + e.message + '）。';
@@ -45771,8 +45751,8 @@
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
           var st = readSwitchState(cfg);
-          pin.checked = st.pin; pool.checked = st.poolFirst;
-          pin.disabled = pool.disabled = false;
+          pin.checked = st.pin;
+          pin.disabled = false;
           note.textContent = '开关保存后最长约 60 秒生效（Worker 缓存刷新），不用更新订阅。';
           return cfg;
         });
@@ -45788,17 +45768,16 @@
           return r.json().then(function (d) { return { ok: r.ok, d: d }; });
         })
         .then(function (out) {
-          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败（KV 异常），不代表未钉住')); poolBox.innerHTML = ''; return; }
+          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败（KV 异常），不代表未锁定')); poolBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
           pinMain.innerHTML = '';
           pinMain.appendChild(el('b', '', st ? st.pin : '无记录（还没流量走过或未落盘）'));
-          if (st) pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验真' : '暂定钉·未验真') + ' · ' + (st.pending ? '待落盘' : '已落盘')));
+          if (st) pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '探针已验通' : '暂定·未验通') + ' · ' + (st.pending ? '待落盘' : '已落盘')));
           poolBox.innerHTML = '';
-          var cd = (out.d && out.d.本isolate冷却 && out.d.本isolate冷却[poolId]) || {};
-          buildPoolView(cfgValue, st, cd).forEach(function (r) {
-            var line = el('div', r.role.indexOf('主') === 0 ? 'main' : '');
+          buildPoolView(cfgValue, st).forEach(function (r) {
+            var line = el('div', r.role.indexOf('当前锁定') === 0 ? 'main' : '');
             line.appendChild(el('span', '', r.endpoint));
-            line.appendChild(el('span', 'pxs-note', r.role + (r.sunk ? ' · 沉尾' : '') + (r.cooldownSec ? ' · 冷却 ' + r.cooldownSec + 's' : '')));
+            line.appendChild(el('span', 'pxs-note', r.role + (r.sunk ? ' · 曾被替换下' : '')));
             poolBox.appendChild(line);
           });
         })
@@ -45810,12 +45789,12 @@
     });
     function save(changed) {
       if (saving) return;
-      saving = true; pin.disabled = pool.disabled = true;
-      var wantPin = pin.checked, wantPool = pool.checked;
+      saving = true; pin.disabled = true;
+      var wantPin = pin.checked;
       fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
-          applySwitchState(cfg, wantPin, wantPool);
+          applySwitchState(cfg, wantPin);
           return fetch('/admin/config.json', { method: 'POST',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return cfg; });
@@ -45826,10 +45805,10 @@
         })
         .then(function (cfg) {
           var st = readSwitchState(cfg);
-          if (st.pin !== wantPin || st.poolFirst !== wantPool) throw new Error('回读不一致');
-          syncSwitchToCurrent(global, wantPin, wantPool);
-          note.textContent = '已保存：钉住' + (wantPin ? '开' : '关') + '、池优先' +
-            (wantPool ? '开' : '关') + '，最长约 60 秒生效，不用更新订阅。';
+          if (st.pin !== wantPin) throw new Error('回读不一致');
+          syncSwitchToCurrent(global, wantPin);
+          note.textContent = '已保存：锁定 IP 自动替换' + (wantPin ? '开' : '关') +
+            '，最长约 60 秒生效，不用更新订阅。';
         })
         .catch(function (e) {
           note.textContent = '开关保存失败（' + e.message + '），正在恢复显示为线上实际值…';
@@ -45838,10 +45817,9 @@
             note.textContent = '开关保存失败且回读失败，已恢复开关，未确认改动线上配置。';
           });
         })
-        .finally(function () { saving = false; pin.disabled = pool.disabled = false; });
+        .finally(function () { saving = false; pin.disabled = false; });
     }
     pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
-    pool.btn.onclick = function () { if (!saving) { pool.checked = !pool.checked; save(pool); } };
   }
   function mount() {
     injectCss();
@@ -45858,7 +45836,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
 })(typeof window !== 'undefined' ? window : this);
-
 </script>
 </body>
 
