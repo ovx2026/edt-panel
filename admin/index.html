@@ -45122,7 +45122,10 @@
  * 住宅 ASN 标注（参考不淘汰）：目录 meta.asn 对照美国住宅运营商名单
  * （NanoIP 数据集 CC BY 4.0 快照 2026-12-16，剔 7 条误收实嵌 295），
  * 同一单一出口档内住宅优先排序、取样先保住宅候选；名单可能漏/误，
- * 不在名单不淘汰，无 ASN 标未知不编造。 */
+ * 不在名单不淘汰，无 ASN 标未知不编造。标注全面板统一：筛选行、当前
+ * 锁定、备选池备份行、逐IP全通检测行都带；ASN 随筛选候选存本浏览器
+ * localStorage 映射（pxsAsnMap，注明来源），池里已有 IP 缺映射时查
+ * 公共目录 meta 补标（24 小时内查过不重复拉目录），查不到标未知。 */
 (function (global) {
   'use strict';
   var DIRECTORY_URL = 'https://zip.cm.edu.kg.cmliussss.net/all.json';
@@ -45247,6 +45250,95 @@
     var v = classifyAsn(r.asn, r.asnOrg);
     r.asnKind = v.kind; r.asnLabel = v.label; r.asnOrgName = v.org;
     return r;
+  }
+  /* ASN 映射（全面板标注的数据源）：{ip:{asn,org,src,ts}}，src 注明来源
+   * （目录/检测API/筛选写回），存本浏览器 localStorage pxsAsnMap。
+   * 筛选时把候选 ASN 存下来，保存回池子后备份行/检测行靠映射标注；
+   * 池里已有 IP 没映射时查公共目录 meta 补标；都没有标未知不编造。
+   * 目录/localStorage 数据都不可信：IP/ASN 白名单校验、org 截断、
+   * 条数封顶防投毒撑爆存储。 */
+  var ASN_MAP_MAX = 600;
+  function normalizeAsnMap(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (ip) {
+      var e = raw[ip];
+      if (!e || typeof e !== 'object') return;
+      var key = String(ip).trim().toLowerCase();
+      var asn = normalizeAsn(e.asn);
+      if (!validIp(key) || asn == null) return;
+      out[key] = { asn: asn, org: String(e.org || '').slice(0, 80),
+        src: String(e.src || '').slice(0, 20),
+        ts: (typeof e.ts === 'number' && e.ts > 0) ? e.ts : 0 };
+    });
+    var keys = Object.keys(out);
+    if (keys.length > ASN_MAP_MAX) {
+      keys.sort(function (a, b) { return out[b].ts - out[a].ts; });
+      var keep = {};
+      keys.slice(0, ASN_MAP_MAX).forEach(function (k) { keep[k] = out[k]; });
+      return keep;
+    }
+    return out;
+  }
+  /* 从候选/结果列表收 ASN 条目（筛选写回时存）：没 ASN 的不收、不编造 */
+  function collectAsnEntries(list, src, ts) {
+    var out = {};
+    (list || []).forEach(function (r) {
+      if (!r || typeof r.ip !== 'string') return;
+      var ip = r.ip.trim().toLowerCase(), asn = normalizeAsn(r.asn);
+      if (!validIp(ip) || asn == null) return;
+      out[ip] = { asn: asn, org: String(r.asnOrg || r.asnOrgName || '').slice(0, 80),
+        src: String(src || '目录').slice(0, 20), ts: ts || 0 };
+    });
+    return out;
+  }
+  function mergeAsnMap(map, entries) {
+    var out = normalizeAsnMap(map);
+    var add = normalizeAsnMap(entries);
+    Object.keys(add).forEach(function (ip) { out[ip] = add[ip]; });
+    return normalizeAsnMap(out);
+  }
+  /* 从公共目录给指定 IP 补 ASN：目录里有该 IP（不限端口/国家）才收，
+   * meta.asn/asOrganization 原样；目录没有的 IP 不出现（标未知）。 */
+  function asnEntriesFromDirectory(data, ips, ts) {
+    var want = {};
+    (ips || []).forEach(function (ip) {
+      var k = String(ip || '').trim().toLowerCase();
+      if (validIp(k)) want[k] = 1;
+    });
+    var out = {}, rows = (data && Array.isArray(data.data)) ? data.data : [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r || typeof r.ip !== 'string') continue;
+      var ip = r.ip.trim().toLowerCase();
+      if (!want[ip] || out[ip]) continue;
+      var meta = r.meta || {}, asn = normalizeAsn(meta.asn);
+      if (asn == null) continue;
+      out[ip] = { asn: asn, org: String(meta.asOrganization || '').slice(0, 80),
+        src: '目录', ts: ts || 0 };
+    }
+    return out;
+  }
+  /* 某 IP 的 ASN 标注：映射里有才标三态，没有标未知（不编造） */
+  function asnLabelForIp(ip, asnMap) {
+    var e = asnMap && ip ? asnMap[String(ip).trim().toLowerCase()] : null;
+    return e ? classifyAsn(e.asn, e.org)
+      : classifyAsn(null);
+  }
+  function asnLabelForEndpoint(endpointKey, asnMap) {
+    var ep = parseEndpointKey(endpointKey);
+    return asnLabelForIp(ep ? ep.ip : null, asnMap);
+  }
+  /* 缺映射的 IP 清单（决定要不要拉目录补标） */
+  function missingAsnIps(ips, asnMap) {
+    var seen = {}, out = [];
+    (ips || []).forEach(function (ip) {
+      var k = String(ip || '').trim().toLowerCase();
+      if (!validIp(k) || seen[k]) return;
+      seen[k] = 1;
+      if (!asnMap || !asnMap[k]) out.push(k);
+    });
+    return out;
   }
   /* 同一单一出口档内排序：住宅 > 未知 > 不在名单（参考序，不淘汰） */
   function asnTier(r) {
@@ -45562,26 +45654,27 @@
     });
     return out;
   }
-  /* 池视图：当前锁定 IP 单列标注，其余是备选池（备份）；曾被替换下的标注 sunk */
-  function buildPoolView(raw, pinState) {
+  /* 池视图：当前锁定 IP 单列标注，其余是备选池（备份）；曾被替换下的标注 sunk。
+   * 住宅 ASN 标注与筛选行同口径：asnMap（筛选存下/目录补标）里有才标，
+   * 没有标未知不编造。 */
+  function buildPoolView(raw, pinState, asnMap) {
     var list = parsePoolList(raw), sunk = (pinState && pinState.sunk) || [];
-    var rows = list.map(function (k) {
+    function rowFor(k, role) {
       var ep = parseEndpointKey(k);
-      var v = ep ? annotateExit({ ip: ep.ip, port: ep.port, ok: true }) : null;
-      return { endpoint: k, role: pinState && pinState.pin === k ? '当前锁定 IP（锁美）' : '备份',
-        sunk: sunk.indexOf(k) !== -1,
+      var e = ep && asnMap ? asnMap[ep.ip] : null;
+      var v = ep ? annotateExit({ ip: ep.ip, port: ep.port, ok: true,
+        asn: e ? e.asn : null, asnOrg: e ? e.org : '' }) : null;
+      return { endpoint: k, role: role, sunk: sunk.indexOf(k) !== -1,
         exitKind: v ? v.exitKind : 'unmeasured', exitQualified: v ? v.exitQualified : null,
         exitLabel: v ? v.exitLabel : '出口未实测',
+        asn: e ? e.asn : null,
         asnKind: v ? v.asnKind : 'unknown', asnLabel: v ? v.asnLabel : 'ASN未知（目录/检测API未给，不编造）' };
-    });
-    if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1) {
-      var pep = parseEndpointKey(pinState.pin);
-      var pv = pep ? annotateExit({ ip: pep.ip, port: pep.port, ok: true }) : null;
-      rows.unshift({ endpoint: pinState.pin, role: '当前锁定 IP（锁美，不在当前列表）', sunk: false,
-        exitKind: pv ? pv.exitKind : 'unmeasured', exitQualified: pv ? pv.exitQualified : null,
-        exitLabel: pv ? pv.exitLabel : '出口未实测',
-        asnKind: pv ? pv.asnKind : 'unknown', asnLabel: pv ? pv.asnLabel : 'ASN未知（目录/检测API未给，不编造）' });
     }
+    var rows = list.map(function (k) {
+      return rowFor(k, pinState && pinState.pin === k ? '当前锁定 IP（锁美）' : '备份');
+    });
+    if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1)
+      rows.unshift(rowFor(pinState.pin, '当前锁定 IP（锁美，不在当前列表）'));
     return rows;
   }
   /* AI 可达检测（面板端）：no-cors 只能判浏览器当前网络可达，判不了出口国家/账号可用 */
@@ -45610,11 +45703,14 @@
     { name: 'Google', host: 'www.google.com' },
     { name: 'X', host: 'x.com' }
   ];
-  function checkPoolIps(endpoints, fetchFn, onProgress) {
+  function checkPoolIps(endpoints, fetchFn, onProgress, asnMap) {
     var rows = [], total = endpoints.length * AI_TARGETS.length, done = 0;
     var chain = Promise.resolve();
     endpoints.forEach(function (ep) {
-      var row = { endpoint: ep, sites: [], okCount: 0 };
+      /* 检测行住宅 ASN 标注与筛选/池子同口径：映射有才标，没有标未知 */
+      var av = asnLabelForEndpoint(ep, asnMap);
+      var row = { endpoint: ep, sites: [], okCount: 0,
+        asn: av.asn, asnKind: av.kind, asnLabel: av.label };
       rows.push(row);
       AI_TARGETS.forEach(function (site) {
         chain = chain.then(function () {
@@ -45753,7 +45849,10 @@
     delete globalObj.currentConfig.反代.池优先;
     return globalObj.currentConfig;
   }
-  var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
+    normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
+    asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45862,6 +45961,59 @@
         return r.json().then(function (d) { return typeof d.ok === 'boolean' ? d.ok : null; });
       })
       .catch(function () { return null; });
+  }
+  /* ASN 映射存取（本浏览器 localStorage）：筛选候选 ASN 存下来，保存回
+   * 池子后备份行/当前锁定/逐IP检测行靠它标注；池里已有 IP 缺映射时
+   * 查公共目录 meta 补标。目录查过没找到的 IP 记 checked 时间戳，
+   * 24 小时内不重复拉目录（目录每日更新）；查不到标 ASN未知不编造。 */
+  var ASN_MAP_KEY = 'pxsAsnMap', ASN_CHECKED_KEY = 'pxsAsnDirChecked';
+  function loadAsnMap() {
+    try { return normalizeAsnMap(JSON.parse(localStorage.getItem(ASN_MAP_KEY) || '{}')); }
+    catch (e) { return {}; }
+  }
+  function saveAsnMap(map) {
+    try { localStorage.setItem(ASN_MAP_KEY, JSON.stringify(normalizeAsnMap(map))); }
+    catch (e) { /* 隐私模式/超额：标注降级为未知，不拦流程 */ }
+  }
+  function rememberAsn(list, src) {
+    var entries = collectAsnEntries(list, src, Date.now());
+    if (!Object.keys(entries).length) return loadAsnMap();
+    var map = mergeAsnMap(loadAsnMap(), entries);
+    saveAsnMap(map);
+    return map;
+  }
+  function ensureAsnForIps(ips) {
+    var map = loadAsnMap();
+    var missing = missingAsnIps(ips, map);
+    if (!missing.length) return Promise.resolve(map);
+    var checked = {};
+    try { checked = JSON.parse(localStorage.getItem(ASN_CHECKED_KEY) || '{}') || {}; }
+    catch (e) { checked = {}; }
+    var now = Date.now();
+    var toFetch = missing.filter(function (ip) {
+      return !(typeof checked[ip] === 'number' && now - checked[ip] < 24 * 3600 * 1000);
+    });
+    if (!toFetch.length) return Promise.resolve(map);
+    return fetch(DIRECTORY_URL, { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (data) {
+        var entries = asnEntriesFromDirectory(data, toFetch, now);
+        map = mergeAsnMap(map, entries);
+        saveAsnMap(map);
+        toFetch.forEach(function (ip) { checked[ip] = now; });
+        /* checked 也封顶防膨胀：只留最近 600 条 */
+        var ckeys = Object.keys(checked);
+        if (ckeys.length > ASN_MAP_MAX) {
+          ckeys.sort(function (a, b) { return checked[b] - checked[a]; });
+          var keep = {};
+          ckeys.slice(0, ASN_MAP_MAX).forEach(function (k) { keep[k] = checked[k]; });
+          checked = keep;
+        }
+        try { localStorage.setItem(ASN_CHECKED_KEY, JSON.stringify(checked)); }
+        catch (e) { /* 忽略 */ }
+        return map;
+      })
+      .catch(function () { return map; });
   }
   function openModal() {
     injectCss();
@@ -45987,6 +46139,7 @@
               return annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, asnOrg: c.asnOrg, ok: true, ms: null, note: '目录直选' });
             }).concat(preDq));
             var dq = sorted.filter(function (r) { return r.exitQualified === false; }).length;
+            rememberAsn(sorted, '目录');
             status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，未实时验证、出口多为未实测' +
               (dq ? '，已知不合格淘汰 ' + dq + ' 个（禁勾选）' : '') +
               '。勾选写回后请更新订阅真机验出口。';
@@ -46025,6 +46178,7 @@
           if (!out) return;
           if (out.cancelled) { status.textContent = '已取消，未写回任何配置。'; return; }
           sorted = sortResults(out.results.concat(out.preDq || []).map(function (r) { return annotateExit(r); }));
+          rememberAsn(sorted, '目录');
           var okCount = sorted.filter(function (r) { return r.ok; }).length;
           var singleCount = sorted.filter(function (r) { return r.ok && r.exitQualified === true; }).length;
           var dqCount = sorted.filter(function (r) { return r.ok && r.exitQualified === false; }).length;
@@ -46077,6 +46231,8 @@
           status.textContent = '写回列表只剩单一出口不合格项，已全部淘汰，未写回。';
           return;
         }
+        /* 写回时把 ASN 随候选存映射：保存回池子后备份行/检测行继续带标签 */
+        rememberAsn(picked.concat(guard.list), '筛选写回');
         var prevValue = input.value, prevAuto = auto ? auto.checked : false;
         var targetValue = buildFieldValue(guard.list);
         input.value = targetValue;
@@ -46176,7 +46332,7 @@
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
     var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
     var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐IP AI全通检测'); aiBtn.type = 'button';
-    var aiNote = el('span', 'pxs-note', '第一标准单一出口：已知不合格（IPv6出口/NAT池跳变）先淘汰、跳过检测且不可设为锁定；其余再测 x/5 与 SAN。手动单次：逐个IP串行测五站（Worker真拨TLS探针读证书SAN、限速），非批量筛选、不自动跑。Google站SAN匹配标全转发档（SAN不验证书链）；x/5与档位都测不了出口是不是锁定IP本身、也测不了出口地址族——每行填出口实测值当场判，未实测设锁定后刷 IP 检测站核对出口=它本身且多次不变，不合格换一颗。');
+    var aiNote = el('span', 'pxs-note', '第一标准单一出口：已知不合格（IPv6出口/NAT池跳变）先淘汰、跳过检测且不可设为锁定；其余再测 x/5 与 SAN。手动单次：逐个IP串行测五站（Worker真拨TLS探针读证书SAN、限速），非批量筛选、不自动跑。Google站SAN匹配标全转发档（SAN不验证书链）；x/5与档位都测不了出口是不是锁定IP本身、也测不了出口地址族——每行填出口实测值当场判，未实测设锁定后刷 IP 检测站核对出口=它本身且多次不变，不合格换一颗。每行另带住宅 ASN 标签（与筛选/备选池同口径，ASN 存本浏览器映射、缺失查公共目录补标，查不到标未知，名单参考不淘汰）。');
     aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
     var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
     var exitRow = el('div', 'pxs-row'); exitRow.style.marginTop = '10px';
@@ -46251,14 +46407,22 @@
       var endpoints = parsePoolList(currentPoolRaw);
       if (!endpoints.length) { aiNote.textContent = '池里还没有IP：先筛选写回或手动填列表保存后再测。'; return; }
       aiBtn.disabled = true; aiBox.innerHTML = '';
+      aiNote.textContent = '补住宅 ASN 标注中（映射缺失查公共目录）…';
+      var poolIps = endpoints.map(function (k) {
+        var e = parseEndpointKey(k); return e ? e.ip : null;
+      }).filter(Boolean);
+      ensureAsnForIps(poolIps).then(function (asnMap) { startAiCheck(asnMap); })
+        .catch(function () { startAiCheck(loadAsnMap()); });
+      function startAiCheck(asnMap) {
       var rowEls = {}, toTest = [], skipped = [];
       endpoints.forEach(function (ep) {
         var gate = canPin(ep);
+        var asnLabel = asnLabelForEndpoint(ep, asnMap).label;
         var line = el('div'); line.style.flexDirection = 'column'; line.style.alignItems = 'stretch';
         var head = el('div'); head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
         head.appendChild(el('span', '', ep));
         var score = el('span', 'pxs-note', gate.allowed ? '待测…' : '淘汰'); head.appendChild(score);
-        var detail = el('span', 'pxs-note', gate.label);
+        var detail = el('span', 'pxs-note', gate.label + ' · ' + asnLabel);
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '180px';
         exitIn.placeholder = '出口实测值（可选）';
         exitIn.title = '填 IP 检测站看到的出口 IP，当场判单一出口/IPv6出口/NAT池跳变；不合格禁设锁定';
@@ -46266,12 +46430,12 @@
         pinBtn.style.display = 'none'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
         line.appendChild(head); line.appendChild(detail); line.appendChild(exitIn); line.appendChild(pinBtn);
         aiBox.appendChild(line);
-        rowEls[ep] = { line: line, score: score, detail: detail, pinBtn: pinBtn, exitIn: exitIn, gate: gate };
+        rowEls[ep] = { line: line, score: score, detail: detail, pinBtn: pinBtn, exitIn: exitIn, gate: gate, asnLabel: asnLabel };
         if (gate.allowed) toTest.push(ep); else skipped.push(ep);
         exitIn.addEventListener('input', function () {
           var g = canPin(ep, exitIn.value);
           rowEls[ep].gate = g;
-          detail.textContent = g.label + (rowEls[ep].sitesText ? ' · ' + rowEls[ep].sitesText : '');
+          detail.textContent = g.label + ' · ' + rowEls[ep].asnLabel + (rowEls[ep].sitesText ? ' · ' + rowEls[ep].sitesText : '');
           if (pinBtn.style.display !== 'none') {
             pinBtn.disabled = !g.allowed;
             pinBtn.textContent = g.allowed
@@ -46335,10 +46499,11 @@
           return x.name + (x.ok ? ' ✓' + x.ms + 'ms' + (x.tier === '全转发档' ? '(全转发档)' : (x.san === true ? '(SAN)' : (x.san === false ? '(仅握手)' : '')))
             : ' ✗' + (x.note || ''));
         }).join(' · ');
-        ui.detail.textContent = ui.gate.label + ' · ' + ui.sitesText;
-      }).then(finishRows).catch(function (e) {
+        ui.detail.textContent = ui.gate.label + ' · ' + (row.asnLabel || ui.asnLabel) + ' · ' + ui.sitesText;
+      }, asnMap).then(finishRows).catch(function (e) {
         aiNote.textContent = '检测中断（' + e.message + '）。';
       }).finally(function () { aiBtn.disabled = false; });
+      }
     };
     var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
     section.appendChild(wrap);
@@ -46369,20 +46534,33 @@
           var st = pickPinState(out.d, poolId);
           currentPinKey2 = st ? st.pin : null;
           if (exitInput.value) exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '';
-          pinMain.innerHTML = '';
-          pinMain.appendChild(el('b', '', st ? st.pin : '无记录（还没流量走过或未落盘）'));
-          if (st) {
-            var pinGate = canPin(st.pin);
-            pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '探针已验通' : '暂定·未验通') + ' · ' + (st.pending ? '待落盘' : '已落盘') +
-              ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗单一出口合格的设为锁定')));
+          /* 当前锁定+备选池行统一带住宅 ASN 标签（与筛选行同口径）；
+           * 映射缺失先标未知，查目录补标回来再重渲染同一份状态。 */
+          function renderPinPool(asnMap) {
+            pinMain.innerHTML = '';
+            pinMain.appendChild(el('b', '', st ? st.pin : '无记录（还没流量走过或未落盘）'));
+            if (st) {
+              var pinGate = canPin(st.pin);
+              pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '探针已验通' : '暂定·未验通') + ' · ' + (st.pending ? '待落盘' : '已落盘') +
+                ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗单一出口合格的设为锁定') +
+                ' · ' + asnLabelForEndpoint(st.pin, asnMap).label));
+            }
+            poolBox.innerHTML = '';
+            buildPoolView(cfgValue, st, asnMap).forEach(function (r) {
+              var line = el('div', r.role.indexOf('当前锁定') === 0 ? 'main' : '');
+              line.appendChild(el('span', '', r.endpoint));
+              line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 曾被替换下' : '')));
+              poolBox.appendChild(line);
+            });
           }
-          poolBox.innerHTML = '';
-          buildPoolView(cfgValue, st).forEach(function (r) {
-            var line = el('div', r.role.indexOf('当前锁定') === 0 ? 'main' : '');
-            line.appendChild(el('span', '', r.endpoint));
-            line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + (r.sunk ? ' · 曾被替换下' : '')));
-            poolBox.appendChild(line);
-          });
+          var asnMap0 = loadAsnMap();
+          renderPinPool(asnMap0);
+          var poolIps = parsePoolList(cfgValue).map(function (k) {
+            var e = parseEndpointKey(k); return e ? e.ip : null;
+          }).filter(Boolean);
+          if (st) { var pe = parseEndpointKey(st.pin); if (pe) poolIps.push(pe.ip); }
+          if (missingAsnIps(poolIps, asnMap0).length)
+            ensureAsnForIps(poolIps).then(renderPinPool).catch(function () { });
         })
         .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '接口不可用（Worker 未更新）')); });
     }
