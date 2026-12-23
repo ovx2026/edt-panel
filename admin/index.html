@@ -45211,6 +45211,66 @@
     });
   }
 
+  /* 自定义检测 API：模板含 {ip} 占位则替换为 ip:443（URL 编码），
+   * 否则自动拼 ?ip=ip:443（已有查询串用 &）。只接受 http/https。 */
+  function buildCustomCheckUrl(template, candidate) {
+    var t = String(template || '').trim();
+    if (!/^https?:\/\//i.test(t)) return null;
+    var target = encodeURIComponent(buildCheckTarget(candidate));
+    if (t.indexOf('{ip}') !== -1) return t.split('{ip}').join(target);
+    return t + (t.indexOf('?') === -1 ? '?ip=' : '&ip=') + target;
+  }
+  /* 自定义接口返回兼容判定：JSON 布尔 ok/available/success/alive/valid
+   * （含 data/result 嵌套）、出口 IP 字段、纯文本含目标/任意 IP。
+   * 判不了返回 unrecognized，调用方切下一层，不冒充不可用。 */
+  function parseCustomCheckResponse(body, candidate) {
+    var base = { ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn, ms: null };
+    var text = String(body == null ? '' : body).trim();
+    var json = null;
+    try { json = JSON.parse(text); } catch (e) { /* 纯文本 */ }
+    if (json && typeof json === 'object') {
+      var scopes = [json, json.data, json.result].filter(function (o) { return o && typeof o === 'object'; });
+      for (var i = 0; i < scopes.length; i++) {
+        var o = scopes[i];
+        var ms = [o.responseTime, o.latency, o.ms, o.time].filter(function (v) {
+          return typeof v === 'number' && v > 0; })[0];
+        if (ms != null) base.ms = ms;
+        var boolKeys = ['ok', 'available', 'success', 'alive', 'valid'];
+        for (var k = 0; k < boolKeys.length; k++) {
+          if (typeof o[boolKeys[k]] === 'boolean') {
+            base.ok = o[boolKeys[k]];
+            base.note = base.ok ? '自定义API判定可用' : '不可用';
+            return base;
+          }
+        }
+        var ipKeys = ['proxyIP', 'proxy_ip', 'exitIp', 'exit_ip', 'ip', 'origin'];
+        for (var m = 0; m < ipKeys.length; m++) {
+          if (typeof o[ipKeys[m]] === 'string' && validIp(o[ipKeys[m]])) {
+            base.ok = true; base.note = '出口 ' + o[ipKeys[m]]; return base;
+          }
+        }
+      }
+      base.ok = false; base.unrecognized = true; base.note = '自定义API格式不识别';
+      return base;
+    }
+    if (text && text.indexOf(candidate.ip) !== -1) {
+      base.ok = true; base.note = '出口 ' + candidate.ip; return base;
+    }
+    var found = text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [];
+    for (var n = 0; n < found.length; n++) {
+      if (validIp(found[n])) { base.ok = true; base.note = '出口 ' + found[n]; return base; }
+    }
+    if (/^(true|ok|success|available|alive)$/i.test(text)) {
+      base.ok = true; base.note = '自定义API判定可用'; return base;
+    }
+    if (/^(false|fail|failed|unavailable|dead)$/i.test(text)) {
+      base.ok = false; base.note = '不可用'; return base;
+    }
+    base.ok = false; base.unrecognized = true; base.note = '自定义API格式不识别';
+    return base;
+  }
+  /* 层故障判定：后端故障/格式不识别才切下一层；判出不可用是接口正常工作 */
+  function isLayerFault(r) { return isBackendFault(r) || !!(r && r.unrecognized); }
   /* 钉住/池优先开关：读写 config.反代.钉住 / 反代.池优先 布尔字段。
    * 未设置/非布尔时显示默认值（钉住开、池优先关，与 Worker env 回落一致）；
    * Worker 侧面板布尔优先于 env EDT_PIN/EDT_POOL_FIRST，保存后最长约 60 秒生效。 */
@@ -45243,7 +45303,7 @@
     }
     return out;
   }
-  var api = { isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  var api = { buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45264,6 +45324,7 @@
     '.pxs-warn{color:#64748b;line-height:1.6;margin:0 0 14px;font-size:13px}',
     '.pxs-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
     '.pxs-input{width:76px!important;flex:none!important;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:12px;font-size:14px;box-sizing:border-box;background:#f8fafc;color:#1e293b}',
+    '.pxs-input-wide{width:100%!important;flex:1 1 100%!important;padding:10px 12px;border:1.5px solid #e2e8f0;border-radius:12px;font-size:13px;box-sizing:border-box;background:#f8fafc;color:#1e293b;margin-top:10px}',
     '.pxs-status{min-height:20px;line-height:1.6;color:#475569;margin:12px 0 4px}',
     '.pxs-item{display:flex;gap:10px;padding:10px 12px;align-items:center;border:1.5px solid #eef2f7;border-radius:14px;margin-top:8px;cursor:pointer;box-sizing:border-box}',
     '.pxs-item input[type=checkbox]{width:20px!important;height:20px!important;flex:none!important;accent-color:#f97316;margin:0}',
@@ -45287,17 +45348,31 @@
   }
   function el(tag, cls, text) { var e = document.createElement(tag);
     if (cls) e.className = cls; if (text) e.textContent = text; return e; }
-  function checkOne(cand, signal) {
+  function fetchCheck(url, signal, parseFn, cand) {
     var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, CHECK_TIMEOUT_MS);
     var onAbort = function () { ctrl.abort(); };
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
     var t0 = Date.now();
-    return fetch(CHECK_URL + '?proxyip=' + encodeURIComponent(buildCheckTarget(cand)),
-      { signal: ctrl.signal, cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (j) { var p = parseCheckResponse(j, cand);
-        if (p.ok && p.ms == null) p.ms = Date.now() - t0; return p; })
+    return fetch(url, { signal: ctrl.signal, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function (text) {
+        var p;
+        try { p = parseFn(JSON.parse(text), cand); }
+        catch (e) { p = parseFn(text, cand); }
+        if (p.ok && p.ms == null) p.ms = Date.now() - t0; return p;
+      })
       .finally(function () { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); });
+  }
+  function checkOne(cand, signal) {
+    return fetchCheck(CHECK_URL + '?proxyip=' + encodeURIComponent(buildCheckTarget(cand)),
+      signal, parseCheckResponse, cand);
+  }
+  function checkOneCustom(template, cand, signal) {
+    var url = buildCustomCheckUrl(template, cand);
+    if (!url) return Promise.reject(new Error('自定义API地址无效（须 http/https 开头）'));
+    return fetchCheck(url, signal, function (body, c) {
+      return parseCustomCheckResponse(typeof body === 'string' ? body : JSON.stringify(body), c);
+    }, cand);
   }
   function openModal() {
     injectCss();
@@ -45306,7 +45381,7 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '候选来自 cmliu 公共目录（每日验证更新）。优先走外部检测 API 实时验证；API 故障时自动切目录直选（未实时验证，写回后请真机验出口，钉住顶替会兜底换备选）。筛选与拨测都不经过你的 Worker，只判连通与出口，判不了全转发成色。'));
+      '候选来自 cmliu 公共目录（每日验证更新）。验证顺序：自定义检测 API（填了优先）→ 内置检测 API → 目录直选；接口故障或格式不识别自动切下一层，目录直选（未实时验证，写回后请真机验出口，钉住顶替会兜底换备选）。筛选与拨测都不经过你的 Worker，只判连通与出口，判不了全转发成色。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
     var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
@@ -45316,6 +45391,18 @@
     var closeBtn = el('button', 'pxs-btn pxs-btn-ghost', '关闭');
     [country, limit, startBtn, cancelBtn, closeBtn].forEach(function (n) { row.appendChild(n); });
     box.appendChild(row);
+    var customApi = el('input', 'pxs-input-wide');
+    customApi.type = 'url'; customApi.id = 'proxyipCustomCheckApi';
+    customApi.placeholder = '自定义检测 API（可选，优先使用）：https://example.com/check?ip={ip}';
+    customApi.title = '填了优先用你的接口验证；{ip} 占位替换为 ip:443，不写占位自动拼 ?ip=。保存在本浏览器。';
+    try { customApi.value = localStorage.getItem('pxsCustomCheckApi') || ''; } catch (e) { /* 隐私模式 */ }
+    customApi.addEventListener('change', function () {
+      try {
+        if (customApi.value.trim()) localStorage.setItem('pxsCustomCheckApi', customApi.value.trim());
+        else localStorage.removeItem('pxsCustomCheckApi');
+      } catch (e) { /* 忽略 */ }
+    });
+    box.appendChild(customApi);
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var list = el('div'); box.appendChild(list);
     var applyBtn = el('button', 'pxs-btn pxs-btn-blue pxs-apply',
@@ -45353,25 +45440,45 @@
           var cands = filterCandidates(data, country.value.trim().toUpperCase());
           if (!cands.length) { status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
           cands = pickDiverse(cands, cap);
-          status.textContent = '候选 ' + cands.length + ' 个，先探检测 API…';
-          /* 先探一条：后端故障就整批切目录直选，不让 60 条全撞故障 */
-          return checkOne(cands[0], ctrl.signal).then(function (probe) {
-            if (isBackendFault(probe)) {
-              sorted = cands.map(function (c) { return { ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '目录直选' }; });
-              status.textContent = '检测 API 后端故障，已切目录直选：以下为目录每日验证过的候选，未实时验证。勾选写回后请更新订阅真机验出口。';
-              renderList(true); return null;
-            }
-            status.textContent = '外部 API 验证中（并发 ' + MAX_CONCURRENT + '）…';
-            return verifyAll(cands.slice(1), checkOne, function (done, total) {
-              status.textContent = '验证进度 ' + (done + 1) + '/' + (total + 1);
-            }, ctrl.signal).then(function (out) {
-              out.results.unshift(probe); return out;
-            });
-          }, function () {
+          /* 验证层顺序：自定义 API（填了优先）→ 内置 API → 目录直选。
+           * 每层先探一条：故障/格式不识别/连不上切下一层并明说；
+           * 探出不可用是接口正常工作，整批走该层。 */
+          var customTemplate = customApi.value.trim();
+          var layers = [];
+          if (customTemplate) layers.push({ name: '自定义检测 API',
+            fn: function (c, sig) { return checkOneCustom(customTemplate, c, sig); } });
+          layers.push({ name: '内置检测 API', fn: checkOne });
+          var layerNotes = [];
+          function directSelect(reason) {
             sorted = cands.map(function (c) { return { ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '目录直选' }; });
-            status.textContent = '检测 API 连不上，已切目录直选：以下为目录每日验证过的候选，未实时验证。勾选写回后请真机验出口。';
+            status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，未实时验证。勾选写回后请更新订阅真机验出口。';
             renderList(true); return null;
-          });
+          }
+          function tryLayer(i) {
+            if (i >= layers.length)
+              return directSelect(layerNotes.join('；') + '。');
+            var layer = layers[i];
+            status.textContent = '候选 ' + cands.length + ' 个，先探' + layer.name + '…';
+            return layer.fn(cands[0], ctrl.signal).then(function (probe) {
+              if (isLayerFault(probe)) {
+                layerNotes.push(layer.name + (probe.unrecognized ? '格式不识别' : '后端故障'));
+                return tryLayer(i + 1);
+              }
+              status.textContent = layer.name + '验证中（并发 ' + MAX_CONCURRENT + '）…';
+              return verifyAll(cands.slice(1), layer.fn, function (done, total) {
+                status.textContent = layer.name + '验证进度 ' + (done + 1) + '/' + (total + 1);
+              }, ctrl.signal).then(function (out) {
+                out.results.unshift(probe);
+                if (layerNotes.length) out.layerNote = layerNotes.join('；') + '，已切' + layer.name + '。';
+                return out;
+              });
+            }, function (e) {
+              if (ctrl.signal.aborted) throw e;
+              layerNotes.push(layer.name + '连不上（' + e.message + '）');
+              return tryLayer(i + 1);
+            });
+          }
+          return tryLayer(0);
         })
         .then(function (out) {
           if (!out) return;
@@ -45379,7 +45486,7 @@
           sorted = sortResults(out.results);
           var okCount = sorted.filter(function (r) { return r.ok; }).length;
           if (!okCount) { status.textContent = '零可用候选：该批候选全灭，未写回。换地区或稍后重试。'; return; }
-          status.textContent = '可用 ' + okCount + '/' + sorted.length + '，按延迟排序。勾选后写回。';
+          status.textContent = (out.layerNote || '') + '可用 ' + okCount + '/' + sorted.length + '，按延迟排序。勾选后写回。';
           renderList(false);
         })
         .catch(function (e) {
