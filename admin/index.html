@@ -45118,7 +45118,11 @@
  * Google SNI+SAN 标全转发档；SAN 不验证书链，出口是不是锁定 IP 本身仍测不了），
  * 非批量筛选。筛选写回保护当前锁定 IP：健康（探针验通）不许被新结果挤掉，
  * 但已知单一出口不合格的锁定不保护、允许替换且不写回。
- * 落地出口自检手动单次调 /admin/landingcheck，凭据不回显。 */
+ * 落地出口自检手动单次调 /admin/landingcheck，凭据不回显。
+ * 住宅 ASN 标注（参考不淘汰）：目录 meta.asn 对照美国住宅运营商名单
+ * （NanoIP 数据集 CC BY 4.0 快照 2026-12-16，剔 7 条误收实嵌 295），
+ * 同一单一出口档内住宅优先排序、取样先保住宅候选；名单可能漏/误，
+ * 不在名单不淘汰，无 ASN 标未知不编造。 */
 (function (global) {
   'use strict';
   var DIRECTORY_URL = 'https://zip.cm.edu.kg.cmliussss.net/all.json';
@@ -45126,6 +45130,129 @@
   var MAX_CONCURRENT = 8, MAX_APPLY = 8, CHECK_TIMEOUT_MS = 15000;
 
   /* ---------- 纯逻辑（可单测） ---------- */
+  /* 住宅 ASN 标注（参考，不作硬淘汰）：美国住宅运营商名单抽自
+   * nanoip-org/residential-asn-dataset（CC BY 4.0，署名 NanoIP
+   * https://www.nanoip.net/tools/residential-asn-directory ，许可
+   * https://creativecommons.org/licenses/by/4.0/ ；快照 2026-12-16
+   * commit d6e74ce，美国 302 条）。已改动：剔除 7 条明显误收
+   * （AS46/2637/3999 大学、AS62240 Clouvider/AS212238 Datacamp/
+   * AS396356 Latitude.sh 机房、AS274116 非美国），实嵌 295 条。
+   * 名单是厂商引流数据：302 条仅 6 条 BGP 已验、其余 Catalog 未验，
+   * 可能漏收/误收；不在名单只标「不在住宅名单」不淘汰，排序仅同
+   * 单一出口档内住宅优先。候选 ASN 来自公共目录 meta.asn（数字）+
+   * meta.asOrganization；目录没给、检测 API 也没回 ASN 字段时标未知，
+   * 不编造。OpenASN 离线分类约 6MB 太大不嵌，仅作口径参考。 */
+  var US_RESIDENTIAL_ASN = {
+    7922:"Comcast Cable Communications, LLC",7018:"AT&T Enterprises, LLC",701:"Verizon Business",20115:"Charter Communications LLC",
+    21928:"T-Mobile USA, Inc.",22773:"Cox Communications Inc.",209:"CenturyLink Communications, LLC",5650:"Frontier Communications of America, Inc.",
+    14593:"Space Exploration Technologies Corporation",1448:"United Cooperative Services",1640:"Thacker-Grigsby Communications",1819:"DCM Cable Inc.",
+    3737:"PenTeleData Inc.",3801:"Mikrotec Internet Services",4181:"TDS TELECOM",4581:"Socket Holdings Corporation",
+    4922:"Shenandoah Cable Television LLC",5009:"REV",5742:"Fidium",6079:"RCN",
+    6128:"Cablevision Systems Corp.",6167:"Verizon Business",6181:"Cincinnati Bell Telephone Company LLC",6300:"Fidium",
+    6653:"Vero Broadband",7029:"Windstream Communications LLC",7065:"Sonic.net, LLC",7106:"Com Net, Inc.",
+    7250:"Surry Telephone Membership Corporation",7341:"Velocity Network, Inc.",7459:"Grande Communications Networks, LLC",8047:"GENERAL COMMUNICATION, INC.",
+    10279:"West Carolina Communications, LLC",10796:"Charter Communications Inc",10971:"Cass Cable TV, Inc.",11062:"Metro Communications Company",
+    11090:"Matanuska Telecom Association, Incorporated",11232:"Midcontinent Communications",11240:"AccessATC",11272:"C Spire Fiber",
+    11351:"Charter Communications Inc",11404:"Wave Broadband",11426:"Charter Communications Inc",11427:"Charter Communications Inc",
+    11492:"CABLE ONE, INC.",11525:"Hancock Rural Telephone Corp.",11550:"Smithville Digital, LLC",11650:"Pioneer Long Distance Inc.",
+    11749:"MPInet",11776:"Breezeline",11796:"Airstream Communications, LLC",11943:"Vexus Fiber",
+    11955:"Charter Communications Inc",11976:"Fidelity Communication International Inc.",11979:"Bluegrass Network LLC",12033:"Adams TelSystems, Inc.",
+    12083:"WideOpenWest Finance LLC",12097:"Massillon Cable Communications",12119:"ITV-3",12183:"Talkie Communications, Inc",
+    12208:"TruVista Communications",12231:"Conway Corporation",12271:"Charter Communications Inc",13370:"Ziply Fiber",
+    13415:"FirstDigital Communications, LLC",13490:"Buckeye Cablevision, Inc.",13534:"Ralls Technologies, LLC",13693:"Vexus Fiber",
+    13781:"Hopkinsville Electric System",13825:"Troy Cablevision, Inc.",13855:"The Municipal Communications Utility of the City of Cedar Falls, Iowa",13904:"Cherryland Services Inc",
+    13977:"Fidium",14051:"Fidium",14155:"Rural Telephone Service Co, Inc.",14291:"Antietam Broadband",
+    14363:"MTC Communications, Inc.",14574:"RTC Communications",14615:"Comporium, Inc",14765:"Vexus Fiber",
+    14828:"Hiawatha Broadband Communications, Inc",14928:"PenTeleData Inc.",15081:"Omni Fiber",15108:"Allo Communications LLC",
+    15153:"StarVision, Inc.",15171:"Tombigbee Fiber LLC",15335:"KAPLAN TELEPHONE COMPANY, INC.",16433:"NORTH CENTRAL TELEPHONE COOPERATIVE CORPORATION",
+    16527:"Guadalupe Valley Telephone Cooperative, Inc.",16591:"Google Fiber Inc.",16700:"CNSNext",16863:"Home Telephone Company, Inc.",
+    16904:"Arvig Enterprises Inc.",17133:"T-Mobile USA, Inc.",17210:"Everywhere Wireless, LLC",17253:"TEC of Jackson, Inc.",
+    17293:"VTX Communications LLC",17385:"Orbitel Communications, LLC",18516:"Molalla Communications Systems Inc.",18530:"Isomedia, Inc.",
+    18596:"Madison Telephone Company",18624:"Greenlight",18632:"Volcano Vision, Inc.",18671:"PRTC",
+    18859:"GVEC.net, LLC",19021:"BTC Broadband Inc.",19045:"Direct Communications Cedar Valley, LLC",19108:"Optimum",
+    19201:"Eastex Telephone Cooperative, Inc.",19212:"Piedmont Rural Telephone Cooperative, Incorporated",19323:"Holyoke Gas & Electric Department",19331:"Twin Lakes Telephone Cooperative Corporation",
+    19413:"Roanoke Connect",19746:"Marshall Municipal Utilities",19751:"Endeavor Communications",19830:"The Ringgold Telephone Company",
+    19901:"Brightspeed",19919:"VA SkyWire, LLC",20001:"Charter Communications Inc",20009:"The City of Wadsworth",
+    20042:"Cutter Communications, Inc.",20055:"Wholesail networks LLC",20057:"AT&T Enterprises, LLC",20135:"Millennium Telcom LLC",
+    20205:"Amplex Electric, Inc.",20257:"Farmers Telephone Cooperative, Inc.",20273:"WCCTA",20303:"BAM Broadband Opco, LLC",
+    20412:"Clarity Telecom LLC",20432:"North East Fiber, LLC",21527:"Daystarr Communications",21565:"Horry Telephone Cooperative, Inc.",
+    21681:"Mecklenburg Electric Cooperative",21766:"BEN LOMAND RURAL TELEPHONE COOPERATIVE, INC.",21782:"Plateau Telecommunications Incorporated",21981:"Easton Utilities Commission",
+    22051:"Bristol Tennessee Essential Services",22110:"Ligtel Communications, Inc.",22280:"Enlightened by Woodruff Electric, LLC",22353:"Taylor Telephone Cooperative, Inc.",
+    22429:"WireFree Communications Inc.",22516:"Charter Communications LLC",22646:"Hargray Communications Group, Inc.",22709:"North State Telephone, LLC",
+    22792:"MOUNTAINET",23089:"Hotwire Communications",23118:"Skyline Telephone",23158:"ETEX COMMUNICATIONS, LLC",
+    23188:"Wabash Independent Networks",23314:"Summit Broadband",23316:"Bel Air Internet, LLC",23404:"Ritter Communications",
+    23473:"PAVLOV MEDIA INC",23539:"Tel-Star Communications Of Florida, Inc.",25710:"i3 Broadband",25814:"DigitalC",
+    25840:"Cascade Access, LLC",25853:"Ellijay Telephone Company",25921:"LUS Fiber",26077:"Nextlink Broadband",
+    26111:"Erwin Utilities",26133:"Frankfort Plant Board",26479:"Point Broadband Fiber Holding, LLC",26744:"Planters Communications, LLC",
+    26801:"Zito Media, L.P.",26827:"EPB Fiber Optics",27294:"Reserve Long Distance Company, Inc",27364:"Armstrong",
+    27425:"IdeaTek Telcom, LLC",27501:"isp.net",27611:"Starry, Inc.",29894:"South Central Rural Telecommunications Cooperative Inc.",
+    29968:"Dunkirk & Fredonia Telephone Company",30036:"Mediacom Communications Corp",30038:"Andrena, Inc.",30041:"Race Tech, LLC",
+    30264:"Columbia Power and Water Systems",30404:"Blue Stream",30600:"Metronet",31775:"Greenlight Networks, LLC",
+    31919:"Blue Ridge Mountain Electric Membership Corporation - BRM EMC",31942:"HyperFiber",32133:"Ting Fiber Inc.",32160:"CTI Fiber",
+    32798:"Highline Services, LLC",32852:"Lexington Electric System",32867:"Long Lines Internet",32953:"Mid-Hudson Cablevision, Inc.",
+    33067:"Classic South Communications, L.L.C.",33363:"Charter Communications, Inc",33470:"Canby Telephone Association",33507:"Vexus Fiber",
+    33515:"City of Monroe",33566:"Knoxville Utilities Board",33588:"Charter Communications LLC",33623:"Hayneville Telephone Company",
+    33647:"Yadkin Valley Telephone",33734:"Muscatine Power and Water",33749:"Focus Broadband",35847:"Ezee Fiber",
+    35891:"Norwood Light Broadband",35986:"Vyve Broadband",36012:"HUNTER COMMUNICATIONS",36545:"Bledsoe Telephone Cooperative Corporation",
+    36813:"Hamilton County Communications, Inc",40020:"Farmers Telecommunications Cooperative, Inc.",40098:"Community Antenna Service, Inc.",40237:"United Telephone Company",
+    40285:"NORTHLAND CABLE TELEVISION INC.",40317:"Peoples Communications Inc.",40545:"Empire Access",40702:"Clearwave Communications",
+    40749:"CLARKSVILLE DEPARTMENT OF ELECTRICITY",46208:"Peninsula Fiber Network, LLC",46293:"Midwest Energy & Communications",46375:"Sonic Telecom LLC",
+    46410:"Central Florida Electric Cooperative, Inc.",46414:"GoNetSpeed",46426:"HART COMMUNICATIONS, INC.",46687:"BCI Mississippi Broadband,LLC",
+    46690:"Southern New England Telephone Company and SNET America, Inc.",46883:"Bay Country Communications, Inc.",46906:"GoSEMO Fiber",53271:"Phenix Cable",
+    53366:"TILLMAN FIBERCO, LLC",53435:"JACKSON ENERGY AUTHORITY",53449:"OEC Fiber",53488:"Optimum Online",
+    53508:"Cablelynx",53610:"Metro Communications Company, Inc.",53848:"Mountain Telephone",53959:"Public Service Data, Inc.",
+    53971:"PD Fiber, LLC",54340:"Vexus Fiber",54501:"Sequachee Valley Electric Cooperative",54512:"Chickamauga Telephone Corporation",
+    54936:"Wyyerd Group",62648:"City of Mont Belvieu",62862:"Rapid Fiber Internet, LLC",62887:"WhiteSky Communications, LLC.",
+    63001:"Vexus Fiber",63242:"Metronet",63296:"Amarillo Wireless",393238:"ImOn Communications, LLC",
+    393442:"United Electric Cooperative",393467:"BOLT Fiber Optic Services",393705:"Lyte Fiber, LLC",393856:"City of Westfield (Gas & Electric Light Department)",
+    394056:"BIF IV",394107:"Mojave Communications, Inc.",394111:"Foothills Rural Telephone Cooperative Corporation, Inc.",394708:"Horizon Telcom Inc.",
+    394868:"Greenlight Networks, LLC",395035:"LiveOak Fiber",395354:"Starry, Inc.",395748:"NetSpeed LLC",
+    397048:"Newport Utilities",397068:"CarolinaConnect Cooperative",397303:"WeLink Communications, Inc.",397412:"TACHUS INFRASTRUCTURE LLC",
+    397772:"Vexus Fiber",397836:"Northcentral Electric Cooperative",398113:"Gateway Fiber LLC",398149:"Vexus Fiber",
+    398156:"ACE Fiber",398210:"Lynches River Communications Inc",398420:"Tishomingo Connect, LLC",398446:"Cooperative Connection, LLC",
+    398754:"CoastConnect LLC",398765:"TEPA Connect LLC",398766:"TriCoLink, Inc.",398913:"NT Spark, LLC",
+    399007:"East Mississippi Connect, LLC",399049:"Joe Wheeler EMC",399065:"Dixie EPA",399143:"4-County Electric Power Association",
+    399220:"Finger Lakes Communications Group, Inc",399282:"Connext LLC",399331:"Connect 2 First Internet, LLC",399356:"Kosciusko Connect LLC",
+    399725:"Buzz BroadBand",399898:"Conexon Connect",400164:"Ripple Fiber Inc.",400186:"Singing River Connect, LLC",
+    400194:"Wire 3 LLC",400287:"City of Pharr TX",400381:"Centric Fiber Texas, LLC",400391:"Pacific Wyyerd LLC",
+    400427:"IQ Fiber",400511:"Clearwave Communications",400521:"Omni Fiber",400662:"Dobson Technologies - Transport and Telecom Solutions, LLC",
+    400666:"Dobson Technologies - Transport and Telecom Solutions, LLC",400673:"Pea River Electric Cooperative",400816:"Stupp Fiber, LLC"
+  };
+  var US_RESIDENTIAL_ASN_META = { source: 'nanoip-org/residential-asn-dataset',
+    license: 'CC BY 4.0', snapshot: '2026-12-16', commit: 'd6e74ce',
+    total: 302, embedded: 295, excluded: 7 };
+  /* ASN 归一：数字/纯数字串/'AS7922'/'AS7922 Comcast' -> 整数；非法返回 null */
+  function normalizeAsn(v) {
+    if (typeof v === 'number') return (Number.isInteger(v) && v >= 1 && v <= 4294967295) ? v : null;
+    var m = String(v == null ? '' : v).trim().match(/^(?:AS)?(\d{1,10})(?:\s|$)/i);
+    if (!m) return null;
+    var n = Number(m[1]);
+    return (n >= 1 && n <= 4294967295) ? n : null;
+  }
+  /* 住宅标注三态：residential=在美国住宅名单（带运营商名）；
+   * non-residential=有 ASN 但不在名单（多为机房/骨干，参考不淘汰）；
+   * unknown=没拿到 ASN。orgHint 为目录 asOrganization，仅展示不判类。 */
+  function classifyAsn(asn, orgHint) {
+    var n = normalizeAsn(asn);
+    if (n == null) return { kind: 'unknown', asn: null, org: '',
+      label: 'ASN未知（目录/检测API未给，不编造）' };
+    var org = US_RESIDENTIAL_ASN[n];
+    if (org) return { kind: 'residential', asn: n, org: org,
+      label: '住宅ASN AS' + n + ' ' + org + '（名单参考）' };
+    return { kind: 'non-residential', asn: n, org: String(orgHint || ''),
+      label: '不在住宅名单 AS' + n + (orgHint ? ' ' + orgHint : '') + '（多为机房/骨干，参考不淘汰）' };
+  }
+  function annotateAsn(r) {
+    if (!r || typeof r !== 'object') return r;
+    var v = classifyAsn(r.asn, r.asnOrg);
+    r.asnKind = v.kind; r.asnLabel = v.label; r.asnOrgName = v.org;
+    return r;
+  }
+  /* 同一单一出口档内排序：住宅 > 未知 > 不在名单（参考序，不淘汰） */
+  function asnTier(r) {
+    var k = r && r.asnKind ? r.asnKind : classifyAsn(r && r.asn, r && r.asnOrg).kind;
+    return k === 'residential' ? 0 : (k === 'unknown' ? 1 : 2);
+  }
   /* 目录数据不可信：IP 格式白名单校验，防投毒注入额外端点/备注 */
   function validIp(ip) {
     if (typeof ip !== 'string') return false;
@@ -45167,13 +45294,15 @@
       var ports = (Array.isArray(r.port) ? r.port : [r.port]).map(Number);
       if (ports.indexOf(443) === -1) continue;
       seen[seenKey] = 1;
-      out.push({ ip: r.ip, port: 443, country: meta.country || '',
-        city: meta.city || '', asn: meta.asn || '' });
+      out.push(annotateAsn({ ip: r.ip, port: 443, country: meta.country || '',
+        city: meta.city || '', asn: meta.asn == null ? '' : meta.asn,
+        asnOrg: meta.asOrganization || '' }));
     }
     return out;
   }
   /* 排序第一标准单一出口：单一出口 > 未实测 > 已淘汰（IPv6出口/NAT池跳变）
-   * > 不可用；同档再比延迟。未标注出口形态的旧结果按未实测计。 */
+   * > 不可用；同档内住宅 ASN > ASN未知 > 不在住宅名单（参考序不淘汰），
+   * 再比延迟。未标注出口形态的旧结果按未实测计。 */
   function exitTier(r) {
     if (!r || !r.ok) return 3;
     if (r.exitQualified === true) return 0;
@@ -45184,6 +45313,8 @@
     return results.slice().sort(function (a, b) {
       var ta = exitTier(a), tb = exitTier(b);
       if (ta !== tb) return ta - tb;
+      var na = asnTier(a), nb = asnTier(b);
+      if (na !== nb) return na - nb;
       return (a.ms == null ? 1e9 : a.ms) - (b.ms == null ? 1e9 : b.ms);
     });
   }
@@ -45243,7 +45374,10 @@
     /* 出口字段缺失/非法就是未实测，绝不拿候选 IP 本身冒充出口=本身 */
     var exit = (typeof json.proxyIP === 'string' && validIp(json.proxyIP.trim()))
       ? json.proxyIP.trim() : null;
-    return annotateExit({ ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn,
+    return annotateExit({ ip: candidate.ip, port: 443, city: candidate.city,
+      asn: normalizeAsn(candidate.asn) != null ? candidate.asn
+        : (json.asn != null ? json.asn : (json.as != null ? json.as : json.asNumber)),
+      asnOrg: candidate.asnOrg || json.asOrganization || json.asnOrg || '',
       ok: json.success === true,
       ms: (typeof json.responseTime === 'number' && json.responseTime > 0) ? json.responseTime : null,
       exitObserved: exit, exitSource: exit ? '外部API' : null,
@@ -45292,7 +45426,7 @@
    * （含 data/result 嵌套）、出口 IP 字段、纯文本含目标/任意 IP。
    * 判不了返回 unrecognized，调用方切下一层，不冒充不可用。 */
   function parseCustomCheckResponse(body, candidate) {
-    var base = { ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn, ms: null };
+    var base = { ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn, asnOrg: candidate.asnOrg || '', ms: null };
     var text = String(body == null ? '' : body).trim();
     var json = null;
     try { json = JSON.parse(text); } catch (e) { /* 纯文本 */ }
@@ -45312,6 +45446,11 @@
           if (typeof o[ipKeys[m]] === 'string' && validIp(o[ipKeys[m]].trim())) {
             base.exitObserved = o[ipKeys[m]].trim(); base.exitSource = '外部API'; break;
           }
+        }
+        if (normalizeAsn(base.asn) == null) {
+          var apiAsn = o.asn != null ? o.asn : (o.as != null ? o.as : o.asNumber);
+          if (normalizeAsn(apiAsn) != null) base.asn = apiAsn;
+          if (!base.asnOrg && (o.asOrganization || o.asnOrg)) base.asnOrg = o.asOrganization || o.asnOrg;
         }
         var boolKeys = ['ok', 'available', 'success', 'alive', 'valid'];
         for (var k = 0; k < boolKeys.length; k++) {
@@ -45374,6 +45513,10 @@
     var byAsn = {}, order = [];
     cands.forEach(function (c) { var k = String(c.asn || c.city || '');
       if (!byAsn[k]) { byAsn[k] = []; order.push(k); } byAsn[k].push(c); });
+    /* 住宅 ASN 组排前：目录里住宅候选稀少（实测 US443 仅 8/670），
+     * 取样上限内先保住它们，其余仍按 ASN 轮转防同机房段扎堆。 */
+    order.sort(function (a, b) {
+      return asnTier(byAsn[a][0]) - asnTier(byAsn[b][0]); });
     var out = [], i = 0;
     while (out.length < Math.min(cap, cands.length)) {
       var progressed = false;
@@ -45428,14 +45571,16 @@
       return { endpoint: k, role: pinState && pinState.pin === k ? '当前锁定 IP（锁美）' : '备份',
         sunk: sunk.indexOf(k) !== -1,
         exitKind: v ? v.exitKind : 'unmeasured', exitQualified: v ? v.exitQualified : null,
-        exitLabel: v ? v.exitLabel : '出口未实测' };
+        exitLabel: v ? v.exitLabel : '出口未实测',
+        asnKind: v ? v.asnKind : 'unknown', asnLabel: v ? v.asnLabel : 'ASN未知（目录/检测API未给，不编造）' };
     });
     if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1) {
       var pep = parseEndpointKey(pinState.pin);
       var pv = pep ? annotateExit({ ip: pep.ip, port: pep.port, ok: true }) : null;
       rows.unshift({ endpoint: pinState.pin, role: '当前锁定 IP（锁美，不在当前列表）', sunk: false,
         exitKind: pv ? pv.exitKind : 'unmeasured', exitQualified: pv ? pv.exitQualified : null,
-        exitLabel: pv ? pv.exitLabel : '出口未实测' });
+        exitLabel: pv ? pv.exitLabel : '出口未实测',
+        asnKind: pv ? pv.asnKind : 'unknown', asnLabel: pv ? pv.asnLabel : 'ASN未知（目录/检测API未给，不编造）' });
     }
     return rows;
   }
@@ -45549,6 +45694,7 @@
    * userObserved 传用户刚填的实测值（空串=清掉实测、回落样本/API/未实测）。 */
   function annotateExit(r, userObserved) {
     if (!r || typeof r.ip !== 'string') return r;
+    annotateAsn(r);
     if (r.exitSource === '外部API' && r.exitObserved) r.exitApiObserved = r.exitObserved;
     var verdict;
     if (userObserved !== undefined) {
@@ -45607,7 +45753,7 @@
     delete globalObj.currentConfig.反代.池优先;
     return globalObj.currentConfig;
   }
-  var api = { protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45724,7 +45870,7 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '第一标准单一出口：出口=IP 本身、只 IPv4、NAT 池/anycast 跳变与 IPv6 出口淘汰（不可勾选写回），排序单一出口优先、未实测次之、淘汰垫底，再比延迟。候选来自 cmliu 公共目录（每日验证更新）。验证顺序：自定义检测 API（填了优先）→ 内置检测 API → 目录直选；接口故障或格式不识别自动切下一层。外部 API 出口字段语义未核实，只作淘汰/排序参考；每行可填出口实测值（IP 检测站看到的）当场判。未实测可进备选池，设锁定后必须真机核出口多次不变。筛选不经过你的 Worker，Worker 也测不了出口形态，判不了全转发成色。'));
+      '第一标准单一出口：出口=IP 本身、只 IPv4、NAT 池/anycast 跳变与 IPv6 出口淘汰（不可勾选写回），排序单一出口优先、未实测次之、淘汰垫底，再比延迟。候选来自 cmliu 公共目录（每日验证更新）。验证顺序：自定义检测 API（填了优先）→ 内置检测 API → 目录直选；接口故障或格式不识别自动切下一层。外部 API 出口字段语义未核实，只作淘汰/排序参考；每行可填出口实测值（IP 检测站看到的）当场判。未实测可进备选池，设锁定后必须真机核出口多次不变。筛选不经过你的 Worker，Worker 也测不了出口形态，判不了全转发成色。每行另标住宅 ASN（目录 ASN 对照美国住宅运营商名单，NanoIP 数据集 CC BY 4.0 快照 2026-12-16）：名单是厂商数据可能漏/误，只作参考排序——同一单一出口档内住宅优先，不在名单不淘汰，ASN 未知不编造。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
     var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
@@ -45774,7 +45920,7 @@
         var isPin = currentPinKey && parseEndpointKey(currentPinKey) &&
           parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
         var text = el('span', '', buildCheckTarget(r) + ' ' + (r.city || '') +
-          (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel +
+          (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 连通未测（先淘汰未送检，填实测复判后写回须真机验）' : '') +
           (direct ? ' · 目录候选·未实时验证'
             : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)));
@@ -45790,7 +45936,7 @@
           if (dq) cb.checked = false;
           line.className = 'pxs-item' + (r.ok && !dq ? '' : ' off');
           text.textContent = buildCheckTarget(r) + ' ' + (r.city || '') +
-            (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel +
+            (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 连通未测（先淘汰未送检，填实测复判后写回须真机验）' : '') +
             (direct ? ' · 目录候选·未实时验证'
               : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note));
@@ -45818,7 +45964,7 @@
            * 可填出口实测值复判（形态变了以新实测为准）。 */
           var preDq = [], toVerify = [];
           cands.forEach(function (c) {
-            var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '淘汰·未测连通' });
+            var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通' });
             if (r.exitQualified === false) preDq.push(r); else toVerify.push(c);
           });
           cands = toVerify;
@@ -45838,7 +45984,7 @@
           var layerNotes = [];
           function directSelect(reason) {
             sorted = sortResults(cands.map(function (c) {
-              return annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, ok: true, ms: null, note: '目录直选' });
+              return annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, asnOrg: c.asnOrg, ok: true, ms: null, note: '目录直选' });
             }).concat(preDq));
             var dq = sorted.filter(function (r) { return r.exitQualified === false; }).length;
             status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，未实时验证、出口多为未实测' +
@@ -45887,7 +46033,8 @@
           if (singleCount + unCount === 0) { status.textContent = '可用 ' + okCount + ' 个但单一出口全不合格（IPv6出口/NAT池跳变淘汰 ' + dqCount + ' 个），无可写回。换地区或稍后重试。'; renderList(false); return; }
           status.textContent = (out.layerNote || '') + (out.faultNote || '') + '可用 ' + okCount + '/' + sorted.length +
             '：单一出口 ' + singleCount + '、未实测 ' + unCount + '、淘汰 ' + dqCount +
-            '。单一出口优先排序，同档比延迟。勾选后写回（淘汰禁勾选）。';
+            '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && r.asnKind === 'residential'; }).length +
+            ' 个（名单参考）。单一出口优先排序，同档住宅ASN优先再比延迟。勾选后写回（淘汰禁勾选）。';
           renderList(false);
         })
         .catch(function (e) {
@@ -46296,7 +46443,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
 })(typeof window !== 'undefined' ? window : this);
-
 </script>
 </body>
 
