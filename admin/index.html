@@ -45232,6 +45232,9 @@
       var scopes = [json, json.data, json.result].filter(function (o) { return o && typeof o === 'object'; });
       for (var i = 0; i < scopes.length; i++) {
         var o = scopes[i];
+        if (o.error || o.err || (typeof o.code === 'number' && o.code !== 0 && o.code !== 200)) {
+          base.ok = false; base.note = '不可用'; return base;
+        }
         var ms = [o.responseTime, o.latency, o.ms, o.time].filter(function (v) {
           return typeof v === 'number' && v > 0; })[0];
         if (ms != null) base.ms = ms;
@@ -45243,7 +45246,7 @@
             return base;
           }
         }
-        var ipKeys = ['proxyIP', 'proxy_ip', 'exitIp', 'exit_ip', 'ip', 'origin'];
+        var ipKeys = ['proxyIP', 'proxy_ip', 'exitIp', 'exit_ip', 'origin'];
         for (var m = 0; m < ipKeys.length; m++) {
           if (typeof o[ipKeys[m]] === 'string' && validIp(o[ipKeys[m]])) {
             base.ok = true; base.note = '出口 ' + o[ipKeys[m]]; return base;
@@ -45253,13 +45256,7 @@
       base.ok = false; base.unrecognized = true; base.note = '自定义API格式不识别';
       return base;
     }
-    if (text && text.indexOf(candidate.ip) !== -1) {
-      base.ok = true; base.note = '出口 ' + candidate.ip; return base;
-    }
-    var found = text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [];
-    for (var n = 0; n < found.length; n++) {
-      if (validIp(found[n])) { base.ok = true; base.note = '出口 ' + found[n]; return base; }
-    }
+    if (validIp(text)) { base.ok = true; base.note = '出口 ' + text; return base; }
     if (/^(true|ok|success|available|alive)$/i.test(text)) {
       base.ok = true; base.note = '自定义API判定可用'; return base;
     }
@@ -45287,6 +45284,8 @@
   }
   /* 检测 API 后端故障判定：探针一条即知，不必 60 条全撞故障 */
   function isBackendFault(r) { return !!r && r.note === '检测API后端故障'; }
+  /* 后续批次后端故障计数：探针正常不代表整批正常，故障条数须明说不丢 */
+  function countBackendFaults(results) { return (results || []).filter(isBackendFault).length; }
   /* 目录直选兜底：按 ASN 轮转取样，避免前 8 个全是同一机房段 */
   function pickDiverse(cands, cap) {
     var byAsn = {}, order = [];
@@ -45305,7 +45304,7 @@
   }
   /* 池标识归一：与 Worker 反代池标识同一规则，面板据此匹配当前池钉住 */
   function normalizePoolId(raw) {
-    var seg = String(raw || '').split(/[,\n\r\t ]+/).map(function (x) { return x.trim().toLowerCase().split('#')[0].replace(/\.$/, ''); }).filter(Boolean);
+    var seg = String(raw || '').replace(/#[^,]*/g, '').split(/[,\n\r\t ]+/).map(function (x) { return x.trim().toLowerCase().split('#')[0].replace(/\.$/, ''); }).filter(Boolean);
     var norm = seg.map(function (x) {
       if (x.charAt(0) === '[') return x.indexOf(']:') !== -1 ? x : x + ':443';
       var colons = (x.match(/:/g) || []).length;
@@ -45319,12 +45318,13 @@
   function pickPinState(data, poolId) {
     if (!data || typeof data !== 'object') return null;
     var mem = data.本isolate内存 && data.本isolate内存[poolId];
-    if (mem && mem.钉住) return { pin: mem.钉住, pending: !!mem.待落盘, time: mem.时刻 || 0 };
     var saved = data.已落盘 && data.已落盘[poolId];
+    if (mem && mem.钉住 && (mem.待落盘 || !saved || !saved.钉住 || (mem.时刻 || 0) > (saved.时刻 || 0)))
+      return { pin: mem.钉住, pending: !!mem.待落盘, time: mem.时刻 || 0 };
     if (saved && saved.钉住) return { pin: saved.钉住, pending: false, time: saved.时刻 || 0 };
     return null;
   }
-  var api = { normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+  var api = { normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45490,6 +45490,8 @@
                 status.textContent = layer.name + '验证进度 ' + (done + 1) + '/' + (total + 1);
               }, ctrl.signal).then(function (out) {
                 out.results.unshift(probe);
+                var faults = countBackendFaults(out.results);
+                if (faults) out.faultNote = layer.name + '后续批次后端故障 ' + faults + '/' + out.results.length + ' 条（探针时正常），故障条已按不可用计。';
                 if (layerNotes.length) out.layerNote = layerNotes.join('；') + '，已切' + layer.name + '。';
                 return out;
               });
@@ -45506,8 +45508,8 @@
           if (out.cancelled) { status.textContent = '已取消，未写回任何配置。'; return; }
           sorted = sortResults(out.results);
           var okCount = sorted.filter(function (r) { return r.ok; }).length;
-          if (!okCount) { status.textContent = '零可用候选：该批候选全灭，未写回。换地区或稍后重试。'; return; }
-          status.textContent = (out.layerNote || '') + '可用 ' + okCount + '/' + sorted.length + '，按延迟排序。勾选后写回。';
+          if (!okCount) { status.textContent = (out.faultNote ? out.faultNote : '零可用候选：该批候选全灭') + '，未写回。换地区或稍后重试。'; return; }
+          status.textContent = (out.layerNote || '') + (out.faultNote || '') + '可用 ' + okCount + '/' + sorted.length + '，按延迟排序。勾选后写回。';
           renderList(false);
         })
         .catch(function (e) {
@@ -45537,7 +45539,7 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
       var done = function (okSave) {
         applying = false; applyBtn.disabled = false;
-        if (okSave) { status.textContent = '已写回并保存：' + targetValue + '。请更新订阅后验证出口。'; }
+        if (okSave) { status.textContent = '已写回并保存：' + targetValue + '。请更新订阅后验证出口。'; if (global.__pxsRefreshPin) global.__pxsRefreshPin(targetValue); }
         else { input.value = prevValue; if (auto) auto.checked = prevAuto;
           input.dispatchEvent(new Event('change', { bubbles: true }));
           status.textContent = '保存失败，已回滚输入框，未改动线上配置。'; }
@@ -45591,11 +45593,15 @@
           return cfg;
         });
     }
-    function loadPin() {
+    function loadPin(cfgValue) {
       var input = document.getElementById('proxyIP');
-      var poolId = normalizePoolId(input ? input.value : '');
+      var poolId = normalizePoolId(cfgValue != null ? cfgValue : (input ? input.value : ''));
       return fetch('/admin/pin.json?_t=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
+          return r.json().then(function (d) { return { ok: r.ok, d: d }; });
+        })
         .then(function (out) {
           if (out.d && out.d.读取失败) { pinNote.textContent = '当前钉住：读取失败（KV 异常），不代表未钉住。'; return; }
           var st = pickPinState(out.d, poolId);
@@ -45603,10 +45609,10 @@
             ? '当前钉住：' + st.pin + (st.pending ? '（已顶替、待落盘）' : '')
             : '当前钉住：无记录（还没流量走过或未落盘）。';
         })
-        .catch(function () { pinNote.textContent = '当前钉住：接口不可用（Worker 未更新到含 pin 接口的版本）。'; });
+        .catch(function (e) { pinNote.textContent = e && e.message === '会话过期' ? '当前钉住：会话过期，刷新面板重新登录。' : '当前钉住：接口不可用（Worker 未更新到含 pin 接口的版本）。'; });
     }
-    loadPin();
-    load().catch(function (e) {
+    global.__pxsRefreshPin = loadPin;
+    load().then(function (cfg) { loadPin(cfg && cfg.反代 ? cfg.反代.PROXYIP : ''); }).catch(function (e) {
       note.textContent = '开关状态读取失败（' + e.message + '），未改动配置，刷新面板重试。';
     });
     function save(changed) {
