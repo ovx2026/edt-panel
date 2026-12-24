@@ -45581,25 +45581,28 @@
   }
   /* 层故障判定：后端故障/格式不识别才切下一层；判出不可用是接口正常工作 */
   function isLayerFault(r) { return isBackendFault(r) || !!(r && r.unrecognized); }
-  /* 锁定开关：只读写 config.反代.钉住 / 反代.日常先走锁定 / 反代.告警不驱逐 三个布尔字段
-   * （面板唯一真源）。钉住/日常未设置/非布尔显示默认开（锁定 IP（锁美）坏了自动换备份、
-   * 日常先走锁定 IP，都是设计初衷）；告警不驱逐未设置/非布尔显示默认关——现行定版是
-   * 告警算坏了换备选并沉尾，这个开关待用户点头才开，默认关不改变定版语义。
+  /* 锁定开关：只读写 config.反代.钉住 / 日常先走锁定 / 告警不驱逐 / AAAA拦截
+   * 四个布尔字段（面板唯一真源），未设置/非布尔一律显示默认开。告警不驱逐默认开
+   * （源站告警只换本次连接、不驱逐锁定）；AAAA 拦截默认开为本地候选建议值，
+   * 待用户最终拍板。面板已保存的显式 false 不会被默认值覆盖，须手动打开。
    * 保存后最长约 60 秒生效。旧配置残留的池优先字段写入时顺手清掉。 */
   function readSwitchState(cfg) {
     var r = (cfg && typeof cfg === 'object' && cfg.反代 && typeof cfg.反代 === 'object') ? cfg.反代 : {};
     return { pin: typeof r.钉住 === 'boolean' ? r.钉住 : true,
       daily: typeof r.日常先走锁定 === 'boolean' ? r.日常先走锁定 : true,
-      alertKeep: typeof r.告警不驱逐 === 'boolean' ? r.告警不驱逐 : false };
+      alertKeep: typeof r.告警不驱逐 === 'boolean' ? r.告警不驱逐 : true,
+      aaaaBlock: typeof r.AAAA拦截 === 'boolean' ? r.AAAA拦截 : true };
   }
-  function applySwitchState(cfg, pin, daily, alertKeep) {
+  function applySwitchState(cfg, pin, daily, alertKeep, aaaaBlock) {
     if (!cfg || typeof cfg !== 'object') cfg = {};
     if (!cfg.反代 || typeof cfg.反代 !== 'object') cfg.反代 = {};
     cfg.反代.钉住 = !!pin;
     cfg.反代.日常先走锁定 = typeof daily === 'boolean' ? daily
       : (typeof cfg.反代.日常先走锁定 === 'boolean' ? cfg.反代.日常先走锁定 : true);
     cfg.反代.告警不驱逐 = typeof alertKeep === 'boolean' ? alertKeep
-      : (typeof cfg.反代.告警不驱逐 === 'boolean' ? cfg.反代.告警不驱逐 : false);
+      : (typeof cfg.反代.告警不驱逐 === 'boolean' ? cfg.反代.告警不驱逐 : true);
+    cfg.反代.AAAA拦截 = typeof aaaaBlock === 'boolean' ? aaaaBlock
+      : (typeof cfg.反代.AAAA拦截 === 'boolean' ? cfg.反代.AAAA拦截 : true);
     delete cfg.反代.池优先;
     return cfg;
   }
@@ -46073,12 +46076,13 @@
       ms: typeof d.ms === 'number' ? d.ms : null };
   }
   /* 开关同步进面板内存配置：currentConfig/反代 未初始化也要建，防 saveProxy 全量保存覆盖刚存的开关 */
-  function syncSwitchToCurrent(globalObj, wantPin, wantDaily, wantAlertKeep) {
+  function syncSwitchToCurrent(globalObj, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock) {
     if (!globalObj.currentConfig || typeof globalObj.currentConfig !== 'object') globalObj.currentConfig = {};
     if (!globalObj.currentConfig.反代 || typeof globalObj.currentConfig.反代 !== 'object') globalObj.currentConfig.反代 = {};
     globalObj.currentConfig.反代.钉住 = wantPin;
     if (typeof wantDaily === 'boolean') globalObj.currentConfig.反代.日常先走锁定 = wantDaily;
     if (typeof wantAlertKeep === 'boolean') globalObj.currentConfig.反代.告警不驱逐 = wantAlertKeep;
+    if (typeof wantAaaaBlock === 'boolean') globalObj.currentConfig.反代.AAAA拦截 = wantAaaaBlock;
     delete globalObj.currentConfig.反代.池优先;
     return globalObj.currentConfig;
   }
@@ -46680,7 +46684,8 @@
                 if (cfg && cfg.反代 && typeof cfg.反代.钉住 === 'boolean')
                   syncSwitchToCurrent(global, cfg.反代.钉住,
                     typeof cfg.反代.日常先走锁定 === 'boolean' ? cfg.反代.日常先走锁定 : undefined,
-                    typeof cfg.反代.告警不驱逐 === 'boolean' ? cfg.反代.告警不驱逐 : undefined);
+                    typeof cfg.反代.告警不驱逐 === 'boolean' ? cfg.反代.告警不驱逐 : undefined,
+                    typeof cfg.反代.AAAA拦截 === 'boolean' ? cfg.反代.AAAA拦截 : undefined);
                 done(cfg && cfg.反代 && cfg.反代.PROXYIP === targetValue);
               });
           }).catch(function () { done(false); });
@@ -46715,8 +46720,10 @@
       '选一颗美国 IP 当固定出口，AI 看到的就是美国。它坏了，自动换备选池（备份）里的，并记住新的一颗。关掉就回到原版轮着用，下面「日常先走固定出口」也不生效。');
     var daily = makeSwitch('proxyipDailySwitch', '日常先走固定出口（默认开）',
       '平时上网先走上面那颗固定美国 IP，出口不跳来跳去。固定 IP 坏了换备份顶上，备份也坏就直接连。关掉则先直接连、连不上才用池子里的，出口会跳，AI 可能不认美国。');
-    var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '单个网站拒绝不换固定 IP（默认关）',
-      '开：某个网站拒绝这颗固定 IP，只这一次改走备份，固定 IP 不换——一个网站不喜欢它，不代表它坏了。真连不上才换。关：被拒绝就算它坏了，马上换备份，旧的放到最后。建议开，出口更稳。');
+    var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '单个网站拒绝不换固定 IP（默认开）',
+      '开：某个网站拒绝这颗固定 IP，只这一次改走备份，固定 IP 不换——一个网站不喜欢它，不代表它坏了。真连不上才换。关：被拒绝就算它坏了，马上换备份，旧的放到最后。');
+    var aaaaBlock = makeSwitch('proxyipAaaaBlockSwitch', '堵住 IPv6 出口（默认开）',
+      '开：不让手机走 IPv6 出口，逼它走固定 IP 那条路，免得出口偷偷变成 IPv6、AI 不认。管不了转发 IP 自己从 IPv6 出去，那种靠筛选淘汰。关：恢复 IPv6。');
     var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
     pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
     var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
@@ -47005,8 +47012,8 @@
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
           var st = readSwitchState(cfg);
-          pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep;
-          pin.disabled = false; daily.disabled = false; alertKeep.disabled = false;
+          pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep; aaaaBlock.checked = st.aaaaBlock;
+          pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false;
           note.textContent = '开关保存后最长约 60 秒生效，不用更新订阅。';
           return cfg;
         });
@@ -47099,12 +47106,12 @@
     });
     function save(changed) {
       if (saving) return;
-      saving = true; pin.disabled = true; daily.disabled = true; alertKeep.disabled = true;
-      var wantPin = pin.checked, wantDaily = daily.checked, wantAlertKeep = alertKeep.checked;
+      saving = true; pin.disabled = true; daily.disabled = true; alertKeep.disabled = true; aaaaBlock.disabled = true;
+      var wantPin = pin.checked, wantDaily = daily.checked, wantAlertKeep = alertKeep.checked, wantAaaaBlock = aaaaBlock.checked;
       fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
-          applySwitchState(cfg, wantPin, wantDaily, wantAlertKeep);
+          applySwitchState(cfg, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock);
           return fetch('/admin/config.json', { method: 'POST',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return cfg; });
@@ -47115,11 +47122,12 @@
         })
         .then(function (cfg) {
           var st = readSwitchState(cfg);
-          if (st.pin !== wantPin || st.daily !== wantDaily || st.alertKeep !== wantAlertKeep) throw new Error('回读不一致');
-          syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep);
+          if (st.pin !== wantPin || st.daily !== wantDaily || st.alertKeep !== wantAlertKeep || st.aaaaBlock !== wantAaaaBlock) throw new Error('回读不一致');
+          syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock);
           note.textContent = '已保存：坏了自动换备份' + (wantPin ? '开' : '关') +
             '、日常先走固定出口' + (wantDaily ? '开' : '关') +
-            '、单个网站拒绝不换固定 IP' + (wantAlertKeep ? '开' : '关（定版）') +
+            '、单个网站拒绝不换固定 IP' + (wantAlertKeep ? '开' : '关') +
+            '、堵住 IPv6 出口' + (wantAaaaBlock ? '开' : '关') +
             '，最长约 60 秒生效，不用更新订阅。';
         })
         .catch(function (e) {
@@ -47129,11 +47137,12 @@
             note.textContent = '开关没保存上，已恢复原样，线上配置没确认改动。';
           });
         })
-        .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; });
+        .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false; });
     }
     pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
     daily.btn.onclick = function () { if (!saving) { daily.checked = !daily.checked; save(daily); } };
     alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; save(alertKeep); } };
+    aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; save(aaaaBlock); } };
   }
   function mount() {
     injectCss();
