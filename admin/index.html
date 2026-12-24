@@ -47014,7 +47014,7 @@
           var st = readSwitchState(cfg);
           pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep; aaaaBlock.checked = st.aaaaBlock;
           pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false;
-          note.textContent = '开关保存后最长约 60 秒生效，不用更新订阅。';
+          note.textContent = '四个开关点一下就自动保存，不用点上面的保存键（那个键只管备选池输入框）。保存后最长约 60 秒生效，不用更新订阅。';
           return cfg;
         });
     }
