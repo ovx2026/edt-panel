@@ -45639,6 +45639,30 @@
   function isResidentialCandidate(c) {
     return asnTier(c) === 0;
   }
+  /* 筛选四档（2026-12-24 用户：家宽、真全通分开设置，用户有自主权）：
+   * 家宽+真全通（默认，现行为）/ 只要家宽 / 只要真全通 / 不限（旧标准）。
+   * 选择存 localStorage pxsScreenMode；兼容旧 pxsFullGate：旧值 '0'（关）
+   * →不限，旧值开/没存过→家宽+真全通。真全通两档验真经 Worker 拨号，
+   * 说明里明说上限别开太大。 */
+  var SCREEN_MODE_KEY = 'pxsScreenMode';
+  var SCREEN_MODES = [
+    { key: 'res-full', label: '家宽 + 真全通',
+      note: '先筛家宽，五站真全通（证书对得上）才算能用；家宽不满 8 颗再筛其他补，其他也须真全通。验真要通过你的 Worker 拨号，一轮上限别开太大（50-100 颗）。' },
+    { key: 'res-only', label: '只要家宽',
+      note: '只筛家宽，不筛其他，也不验证书，检测接口说通就算能用；家宽不满 8 颗也不补其他。' },
+    { key: 'full-only', label: '只要真全通',
+      note: '不分家宽和其他，按目录顺序筛，五站真全通才算能用，满 8 颗停。验真要通过你的 Worker 拨号，一轮上限别开太大（50-100 颗）。' },
+    { key: 'any', label: '不限',
+      note: '旧标准：先筛家宽、不满 8 颗筛其他补满，不验证书，检测接口说通就算能用。' }
+  ];
+  function parseScreenMode(v, oldGate) {
+    for (var i = 0; i < SCREEN_MODES.length; i++)
+      if (SCREEN_MODES[i].key === v) return v;
+    return (oldGate === '0' || oldGate === false) ? 'any' : 'res-full';
+  }
+  function screenModeGate(mode) {
+    return mode === 'res-full' || mode === 'full-only';
+  }
   function countUsable(results) {
     return (results || []).filter(function (r) {
       return r && r.ok && r.exitQualified !== false && !r.gateDq; }).length;
@@ -45648,12 +45672,21 @@
       asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通' });
     return { cand: c, dq: r.exitQualified === false ? r : null };
   }
-  function planScreenRounds(cands, cap) {
+  function planScreenRounds(cands, cap, mode) {
     var limit = Math.max(1, cap || MAX_APPLY);
+    var m = parseScreenMode(mode);
     var res = [], other = [];
     (cands || []).forEach(function (c) {
       (isResidentialCandidate(c) ? res : other).push(c); });
-    return { cap: limit, residentialTotal: res.length, othersTotal: other.length,
+    if (m === 'res-only')
+      return { cap: limit, mode: m, residentialTotal: res.length,
+        othersTotal: other.length,
+        residential: pickDiverse(res, limit).map(screenItem), others: [] };
+    if (m === 'full-only')
+      return { cap: limit, mode: m, residentialTotal: res.length,
+        othersTotal: other.length, residential: [],
+        others: (cands || []).map(screenItem) };
+    return { cap: limit, mode: m, residentialTotal: res.length, othersTotal: other.length,
       residential: pickDiverse(res, limit).map(screenItem),
       others: pickDiverse(other, limit).map(screenItem) };
   }
@@ -45667,9 +45700,18 @@
   }
   /* 目录直选兜底没法知道能用数：家宽能选的（没被淘汰的）满 8 颗只放家宽；
    * 不满就家宽排前、其他补进列表到 cap。返回要展示的 item 列表。 */
-  function directScreenItems(plan) {
+  function directScreenItems(plan, mode) {
+    var m = parseScreenMode(mode || (plan && plan.mode));
     var res = (plan && plan.residential) || [];
     var selectable = res.filter(function (x) { return !x.dq; }).length;
+    if (m === 'res-only')
+      return { items: res.slice(0, (plan && plan.cap) || MAX_APPLY),
+        residentialOnly: true, residentialSelectable: selectable };
+    if (m === 'full-only') {
+      var all = ((plan && plan.others) || []).slice(0, (plan && plan.cap) || MAX_APPLY);
+      return { items: all, residentialOnly: false,
+        residentialSelectable: all.filter(function (x) { return !x.dq; }).length };
+    }
     if (selectable >= MAX_APPLY)
       return { items: res, residentialOnly: true, residentialSelectable: selectable };
     var room = Math.max(0, ((plan && plan.cap) || MAX_APPLY) - res.length);
@@ -45879,8 +45921,20 @@
     if (v.allOk) return '只连上门，证书对不上';
     return v.okCount + '/5 站通，没到真全通';
   }
-  function fullGateNoneNote() {
-    return '这一轮一颗真全通的都没有（只连上门的都淘汰了）。真全通本来就少，可以调大上限再筛，或关掉上面「只留真全通」开关，按旧标准（检测接口说通就算能用）再筛。';
+  function fullGateNoneNote(mode) {
+    var m = parseScreenMode(mode);
+    var tail = m === 'full-only'
+      ? '可以调大上限再筛，或换「不限」档按旧标准（检测接口说通就算能用）再筛。'
+      : '可以调大上限再筛，或换「只要真全通」档不分家宽再筛，或换「不限」档按旧标准（检测接口说通就算能用）再筛。';
+    return '这一轮一颗真全通的都没有（只连上门的都淘汰了）。真全通本来就少，' + tail;
+  }
+  /* 一颗能用的都没有时按档说清并提示可换档（真全通档走上面那句） */
+  function screenNoneNote(mode) {
+    var m = parseScreenMode(mode);
+    if (screenModeGate(m)) return fullGateNoneNote(m);
+    if (m === 'res-only')
+      return '这一轮家宽一颗能用的都没有。家宽候选本来就少，可以换「不限」档（家宽不够筛其他补）或「只要真全通」档再筛。';
+    return '这一轮一颗能用的都没有。可以换个地区或稍后重试，或换其他档再筛。';
   }
   function applyFullGate(results, fetchFn, onProgress, signal) {
     var todo = (results || []).filter(function (r) {
@@ -46158,7 +46212,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -46390,7 +46444,7 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。筛选分两轮：先只验家宽，家宽能用的满 8 颗就停、不验其他；不满 8 颗才接着验其他补满，补满就停。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。筛选不经过你的 Worker。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
+      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。筛法四档自己选（下面单选）：家宽+真全通、只要家宽、只要真全通、不限。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。拉目录和检测接口不经过你的 Worker；真全通两档的证书验真要通过你的 Worker 拨号。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
     var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
@@ -46412,19 +46466,36 @@
       } catch (e) { /* 忽略 */ }
     });
     box.appendChild(customApi);
-    var gateRow = el('div', 'pxs-row');
-    var gateSwitch = el('input'); gateSwitch.type = 'checkbox'; gateSwitch.id = 'proxyipFullGate';
-    try { gateSwitch.checked = parseFullGate(localStorage.getItem(FULL_GATE_KEY)); }
-    catch (e) { gateSwitch.checked = true; }
-    var gateLabel = el('label', '', '只留真全通（证书对得上）');
-    gateLabel.htmlFor = 'proxyipFullGate'; gateLabel.style.fontWeight = '600';
-    gateSwitch.addEventListener('change', function () {
-      try { localStorage.setItem(FULL_GATE_KEY, gateSwitch.checked ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    /* 筛选四档单选（用户自主权）：选择存 pxsScreenMode，兼容旧开关值 */
+    var screenMode = 'res-full';
+    try {
+      screenMode = parseScreenMode(localStorage.getItem(SCREEN_MODE_KEY),
+        localStorage.getItem(FULL_GATE_KEY));
+    } catch (e) { /* 隐私模式用默认档 */ }
+    var modeTitle = el('p', 'pxs-note', '筛法（选一档）：');
+    modeTitle.style.fontWeight = '600'; modeTitle.style.marginBottom = '2px';
+    box.appendChild(modeTitle);
+    SCREEN_MODES.forEach(function (m) {
+      var rowM = el('div', 'pxs-row');
+      var radio = el('input'); radio.type = 'radio'; radio.name = 'proxyipScreenMode';
+      radio.id = 'proxyipScreenMode-' + m.key; radio.value = m.key;
+      radio.checked = screenMode === m.key;
+      var lab = el('label', '', m.label + (m.key === 'res-full' ? '（默认）' : ''));
+      lab.htmlFor = radio.id; lab.style.fontWeight = '600';
+      radio.addEventListener('change', function () {
+        if (!radio.checked) return;
+        screenMode = m.key;
+        try {
+          localStorage.setItem(SCREEN_MODE_KEY, m.key);
+          localStorage.setItem(FULL_GATE_KEY, screenModeGate(m.key) ? '1' : '0');
+        } catch (e) { /* 忽略 */ }
+      });
+      rowM.appendChild(radio); rowM.appendChild(lab);
+      box.appendChild(rowM);
+      var noteM = el('p', 'pxs-note', m.note);
+      noteM.style.margin = '0 0 6px 24px';
+      box.appendChild(noteM);
     });
-    gateRow.appendChild(gateSwitch); gateRow.appendChild(gateLabel);
-    box.appendChild(gateRow);
-    box.appendChild(el('p', 'pxs-note',
-      '开（默认）：候选还要过五站证书验真，ChatGPT、Claude、Gemini、Google、X 五站真全通才算能用、才能勾选，只连上门（证书对不上）的淘汰。真全通本来就少，可能一颗都筛不出来。关：按旧标准，检测接口说通就算能用。'));
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var modalFilterBox = el('div', 'pxs-filters'); box.appendChild(modalFilterBox);
     var selectedNote = el('span', 'pxs-note', ''); box.appendChild(selectedNote);
@@ -46532,13 +46603,14 @@
       status.textContent = '正在拉取公共目录…';
       ctrl = new AbortController();
       var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
-      var gateOn = gateSwitch.checked;
+      var mode = screenMode;
+      var gateOn = screenModeGate(mode);
       fetch(DIRECTORY_URL, { signal: ctrl.signal, cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (data) {
           var cands = filterCandidates(data, country.value.trim().toUpperCase());
           if (!cands.length) { status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
-          var plan = planScreenRounds(cands, cap);
+          var plan = planScreenRounds(cands, cap, mode);
           var resItems = plan.residential, otherItems = plan.others;
           var probeItem = resItems.filter(function (x) { return !x.dq; })[0] ||
             otherItems.filter(function (x) { return !x.dq; })[0] || null;
@@ -46566,7 +46638,11 @@
             }));
             var dq = sorted.filter(function (r) { return r.exitQualified === false; }).length;
             rememberAsn(sorted, '目录');
-            var screenNote = picked.residentialOnly
+            var screenNote = mode === 'res-only'
+              ? '只要家宽档：只放家宽 ' + sorted.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗），不放其他。'
+              : mode === 'full-only'
+              ? '只要真全通档：不分家宽和其他，按目录顺序放 ' + sorted.length + ' 颗。'
+              : picked.residentialOnly
               ? '先只放家宽 ' + resItems.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗，满 8 颗没再放其他）。'
               : '家宽能选的只有 ' + picked.residentialSelectable + ' 颗不满 8 颗，家宽排前、其他补进来，一共 ' + sorted.length + ' 颗。';
             var directStatus = reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
@@ -46578,7 +46654,7 @@
               var passed = sorted.filter(function (r) { return r.fullGate; }).length;
               status.textContent = directStatus + (passed
                 ? '真全通门槛已验：' + passed + ' 颗五站真全通能选，其余只连上门的淘汰。'
-                : fullGateNoneNote());
+                : fullGateNoneNote(mode));
               renderList(true); return null;
             });
           }
@@ -46608,6 +46684,7 @@
           function runRounds(layer, probeResult) {
             var shownDq = resItems.map(function (x) { return x.dq; }).filter(Boolean);
             return verifyItems(resItems, layer, probeResult,
+              mode === 'full-only' ? '' :
               resItems.length ? '第一轮验家宽，' : '没有家宽，')
             .then(function (first) {
               if (first.cancelled) return { cancelled: true };
@@ -46617,6 +46694,10 @@
               function finish(note) {
                 return { results: results, preDq: shownDq, screenNote: note };
               }
+              if (mode === 'res-only')
+                return finish('只要家宽档：筛了家宽 ' + resItems.length + ' 颗，能用 ' +
+                  resUsable + ' 颗' + (resUsable >= MAX_APPLY
+                    ? '，满 8 颗。' : '，不满 8 颗也不补其他。'));
               if (resUsable >= MAX_APPLY)
                 return finish('先筛家宽 ' + resItems.length + ' 颗，能用 ' + resUsable + ' 颗，满 8 颗，没再筛其他。');
               function nextBatch() {
@@ -46625,6 +46706,15 @@
                 var budget = cap - resItems.length - otherSeen;
                 var size = nextOtherBatchSize(usable, otherItems.length - idx, budget);
                 if (!size) {
+                  if (mode === 'full-only') {
+                    var tailF = usable >= MAX_APPLY
+                      ? '，能用满 8 颗就停了。'
+                      : idx >= otherItems.length
+                      ? '，候选都筛完了，能用还是只有 ' + usable + ' 颗，没满 8 颗。'
+                      : '，筛到上限 ' + cap + ' 颗就停了，能用 ' + usable + ' 颗，没满 8 颗，可以把上限调大再筛。';
+                    return finish('只要真全通档：不分家宽和其他，按目录顺序筛了 ' +
+                      otherSeen + ' 颗' + tailF);
+                  }
                   var head = resItems.length
                     ? '先筛家宽 ' + resItems.length + ' 颗，能用 ' + resUsable + ' 颗不满 8 颗，'
                     : '目录里没有家宽，';
@@ -46642,10 +46732,13 @@
                 var batch = otherItems.slice(idx, idx + size);
                 idx += batch.length; otherSeen += batch.length;
                 batch.forEach(function (x) { if (x.dq) shownDq.push(x.dq); });
-                status.textContent = resItems.length
+                status.textContent = mode === 'full-only'
+                  ? '只要真全通档：按目录顺序筛，已看 ' + otherSeen + ' 颗…'
+                  : resItems.length
                   ? '家宽能用 ' + resUsable + ' 颗不满 8 颗，第二轮筛其他补满，已看 ' + otherSeen + ' 颗…'
                   : '没有家宽，筛其他，已看 ' + otherSeen + ' 颗…';
-                return verifyItems(batch, layer, probeResult, '第二轮筛其他，')
+                return verifyItems(batch, layer, probeResult,
+                  mode === 'full-only' ? '' : '第二轮筛其他，')
                   .then(function (out) {
                     if (out.cancelled) return { cancelled: true };
                     results = results.concat(out.results);
@@ -46666,7 +46759,9 @@
                 layerNotes.push(layer.name + (probe.unrecognized ? '格式不识别' : '后端故障'));
                 return tryLayer(i + 1);
               }
-              status.textContent = layer.name + (resItems.length ? '第一轮验家宽…' : '没有家宽，筛其他…');
+              status.textContent = layer.name + (mode === 'full-only'
+                ? '按目录顺序筛…'
+                : resItems.length ? '第一轮验家宽…' : '没有家宽，筛其他…');
               return runRounds(layer, probe).then(function (out) {
                 if (out.cancelled) return out;
                 var faults = countBackendFaults(out.results);
@@ -46694,8 +46789,9 @@
           var unCount = okCount - singleCount - dqCount;
           if (!okCount) {
             status.textContent = (out.screenNote || '') + (gateDqCount
-              ? fullGateNoneNote()
-              : (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。');
+              ? fullGateNoneNote(mode)
+              : mode === 'res-only' ? screenNoneNote(mode)
+              : (out.faultNote ? out.faultNote : screenNoneNote(mode)) + '什么都没改。');
             if (gateDqCount) renderList(false);
             return;
           }
