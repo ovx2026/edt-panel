@@ -45786,6 +45786,52 @@
     if (vb.sanOkCount !== va.sanOkCount) return vb.sanOkCount - va.sanOkCount;
     return vb.okCount - va.okCount;
   }
+  /* 徽标（2026-12-24 用户：只是补充徽标，现在的信息留着）：把每颗 IP 的
+   * 主要特征做成一排小徽标方便快速扫，原有长文字一条不删、照样在下面。
+   * 成色分清：出口就是它自己（实测过）=绿，出口还没测=黄（不算合格），
+   * 淘汰=红，住宅宽带=蓝（只是参考，不比出口实测更重要），
+   * 不在住宅名单/以前被换下过=灰。纯逻辑，四处列表共用。 */
+  function badgesForRow(r) {
+    r = r || {};
+    var out = [];
+    function add(key, label, tone) { out.push({ key: key, label: label, tone: tone }); }
+    var role = String(r.role || '');
+    if (r.isCurrent || role.indexOf('现在用的固定 IP') === 0) add('current', '现在用的固定 IP', 'current');
+    else if (r.isBackup || role === '备份') add('backup', '备份', 'muted');
+    var exitKind = r.exitKind || (r.exitQualified === true ? 'single'
+      : (r.exitQualified === false ? 'disqualified' : (r.showExit ? 'unmeasured' : null)));
+    if (exitKind === 'single') add('exit-single', '出口就是它自己', 'good');
+    else if (exitKind === 'ipv6-exit') add('exit-ipv6', '淘汰·出口走了 IPv6', 'bad');
+    else if (exitKind === 'nat-mismatch') add('exit-nat', '淘汰·出口会变', 'bad');
+    else if (exitKind === 'disqualified') add('exit-disqualified', '淘汰', 'bad');
+    else if (exitKind === 'unmeasured') add('exit-unmeasured', '出口还没测', 'warn');
+    var asnKind = r.asnKind || (r.asn != null && r.asn !== '' ? classifyAsn(r.asn, r.asnOrg).kind : null);
+    if (asnKind === 'residential') add('asn-residential', '住宅宽带', 'info');
+    else if (asnKind === 'non-residential') add('asn-non-residential', '不在住宅名单', 'muted');
+    else if (asnKind === 'unknown') add('asn-unknown', '住宅未知', 'muted');
+    if (r.sunk) add('sunk', '以前被换下过', 'muted');
+    if (typeof r.verified === 'boolean')
+      add(r.verified ? 'verified' : 'unverified', r.verified ? '已验通' : '还没验通', r.verified ? 'good' : 'warn');
+    if (typeof r.pending === 'boolean')
+      add(r.pending ? 'pending' : 'saved', r.pending ? '还没保存好' : '已保存', r.pending ? 'warn' : 'muted');
+    else if (typeof r.saved === 'boolean')
+      add(r.saved ? 'saved' : 'pending', r.saved ? '已保存' : '还没保存好', r.saved ? 'muted' : 'warn');
+    var v = r.aiVerdict || (Array.isArray(r.sites) && r.sites.length ? aiVerdict(r) : null);
+    if (v) {
+      if (v.full) add('ai-full', '五站真全通', 'good');
+      else if (v.allOk) add('ai-handshake', '只连上门·不算全通', 'warn');
+      else add('ai-count', v.okCount + '/5', 'muted');
+    } else if (r.aiPending) add('ai-pending', '还没测 AI', 'muted');
+    if (r.tier === '证书对得上' && !(v && v.full)) add('cert', '证书对得上', 'good');
+    if (r.stale) add('stale', '结果已旧', 'warn');
+    if (r.direct) add('direct', '目录候选·还没实时测', 'warn');
+    if (r.uncheckedConnect || (typeof r.note === 'string' && r.note.indexOf('未测连通') !== -1))
+      add('unchecked-connect', '还没测连通', 'warn');
+    if (r.ok === false) add('unreachable', '不能连上', 'bad');
+    if (r.city) add('city', String(r.city).slice(0, 30), 'muted');
+    if (typeof r.ms === 'number' && isFinite(r.ms)) add('ms', Math.round(r.ms) + 'ms', 'muted');
+    return out;
+  }
   /* 逐IP检测结果缓存（本浏览器 localStorage pxsAiCheckCache）：按端点存
    * {ts, sites}，刷新面板不丢、上次结果带检测时间，>1 小时标旧重测为准。
    * 缓存不可信：端点/站名/档位白名单、note 截断、未来时间戳丢弃、封顶 64 端点。 */
@@ -45934,6 +45980,40 @@
     return { allowed: true, kind: r.exitKind,
       label: r.exitQualified === true ? r.exitLabel : '出口还没测：可以先设，设后刷 IP 检测站看出口是不是它自己，多次不变才算数，不对就换一颗' };
   }
+  /* 筛选片（2026-12-24 用户定版留着）：列表上方一排带数量，点哪个只看
+   * 哪类。只是显示过滤，不改勾选/保存/设固定 IP 逻辑；隐藏的已勾选
+   * 在界面状态行明说个数。类别按徽标 key 匹配，淘汰含 IPv6 出口与
+   * 出口会变两类。 */
+  var POOL_BADGE_FILTERS = [
+    { key: 'all', label: '全部' }, { key: 'current', label: '现在用的' },
+    { key: 'exit-single', label: '出口就是它自己' },
+    { key: 'asn-residential', label: '住宅宽带' },
+    { key: 'exit-unmeasured', label: '出口还没测' },
+    { key: 'ai-full', label: '五站真全通' },
+    { key: 'sunk', label: '以前被换下过' },
+    { key: 'disqualified', label: '淘汰' } ];
+  var MODAL_BADGE_FILTERS = [
+    { key: 'all', label: '全部' },
+    { key: 'exit-single', label: '出口就是它自己' },
+    { key: 'asn-residential', label: '住宅宽带' },
+    { key: 'exit-unmeasured', label: '出口还没测' },
+    { key: 'reachable', label: '能连上' },
+    { key: 'disqualified', label: '淘汰' } ];
+  function matchesBadgeFilter(row, filterKey) {
+    if (!filterKey || filterKey === 'all') return true;
+    if (filterKey === 'reachable') return !!(row && row.ok === true);
+    var keys = badgesForRow(row).map(function (b) { return b.key; });
+    if (filterKey === 'disqualified')
+      return keys.indexOf('exit-ipv6') !== -1 || keys.indexOf('exit-nat') !== -1 ||
+        keys.indexOf('exit-disqualified') !== -1;
+    return keys.indexOf(filterKey) !== -1;
+  }
+  function badgeFilterCounts(rows, defs) {
+    return (defs || []).map(function (d) {
+      return { key: d.key, label: d.label,
+        count: (rows || []).filter(function (r) { return matchesBadgeFilter(r, d.key); }).length };
+    });
+  }
   /* 落地自检响应解析：只取类型/出口IP/国家/延迟，响应里就算混进凭据字段也丢弃不显示 */
   function parseLandingCheck(d) {
     if (!d || typeof d !== 'object') return { success: false, error: '响应异常' };
@@ -45958,7 +46038,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45999,7 +46079,20 @@
     '.pxs-pin b{font-size:16px;color:#9a3412;word-break:break-all}',
     '.pxs-pool{margin-top:8px;display:flex;flex-direction:column;gap:6px}',
     '.pxs-pool div{display:flex;justify-content:space-between;gap:8px;background:#f8fafc;border:1.5px solid #eef2f7;border-radius:12px;padding:8px 12px;font-size:13px;box-sizing:border-box}',
-    '.pxs-pool .main{border-color:#fdba74;background:#fff7ed;font-weight:600}'
+    '.pxs-pool .main{border-color:#fdba74;background:#fff7ed;font-weight:600}',
+    '.pxs-badges{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px;box-sizing:border-box}',
+    '.pxs-pool .pxs-badges{background:transparent;border:0;border-radius:0;padding:0;justify-content:flex-start}',
+    '.pxs-badge{display:inline-flex;align-items:center;min-height:22px;box-sizing:border-box;padding:2px 8px;border-radius:999px;border:1px solid;font-size:11px;line-height:1.4;font-weight:600;white-space:nowrap}',
+    '.pxs-badge-current{background:#ffedd5;color:#9a3412;border-color:#fdba74}',
+    '.pxs-badge-good{background:#dcfce7;color:#166534;border-color:#86efac}',
+    '.pxs-badge-warn{background:#fef3c7;color:#92400e;border-color:#fcd34d}',
+    '.pxs-badge-bad{background:#fee2e2;color:#991b1b;border-color:#fca5a5}',
+    '.pxs-badge-info{background:#dbeafe;color:#1e40af;border-color:#93c5fd;font-weight:500}',
+    '.pxs-badge-muted{background:#f1f5f9;color:#475569;border-color:#cbd5e1;font-weight:500}',
+    '.pxs-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px;box-sizing:border-box}',
+    '.pxs-chip{appearance:none;min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:12px;font-weight:600;cursor:pointer;box-sizing:border-box}',
+    '.pxs-chip.active{background:linear-gradient(135deg,#ff9a3d,#f97316);border-color:#f97316;color:#fff}',
+    '.pxs-chip:disabled{opacity:.4;cursor:not-allowed}'
   ].join('');
   function injectCss() {
     if (document.getElementById('pxsStyle')) return;
@@ -46008,6 +46101,29 @@
   }
   function el(tag, cls, text) { var e = document.createElement(tag);
     if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  /* 徽标渲染：只补充一排徽标，原有文字/布局/按钮原样保留 */
+  function renderBadges(box, row) {
+    box.innerHTML = '';
+    badgesForRow(row).forEach(function (b) {
+      box.appendChild(el('span', 'pxs-badge pxs-badge-' + b.tone, b.label));
+    });
+  }
+  function badgeBox(row) {
+    var box = el('div', 'pxs-badges'); renderBadges(box, row); return box;
+  }
+  /* 筛选片一排：带数量，0 个禁用，选中态明显；只过滤显示 */
+  function renderFilterChips(box, defs, badgeRows, active, onPick) {
+    box.innerHTML = '';
+    badgeFilterCounts(badgeRows, defs).forEach(function (d) {
+      var chip = el('button', 'pxs-chip' + (d.key === active ? ' active' : ''),
+        d.label + ' ' + d.count);
+      chip.type = 'button';
+      chip.disabled = d.key !== 'all' && d.count === 0;
+      chip.setAttribute('aria-pressed', d.key === active ? 'true' : 'false');
+      chip.onclick = function () { onPick(d.key); };
+      box.appendChild(chip);
+    });
+  }
   function fetchCheck(url, signal, parseFn, cand) {
     var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, CHECK_TIMEOUT_MS);
     var onAbort = function () { ctrl.abort(); };
@@ -46162,29 +46278,66 @@
     });
     box.appendChild(customApi);
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
+    var modalFilterBox = el('div', 'pxs-filters'); box.appendChild(modalFilterBox);
+    var selectedNote = el('span', 'pxs-note', ''); box.appendChild(selectedNote);
     var list = el('div'); box.appendChild(list);
     var applyBtn = el('button', 'pxs-btn pxs-btn-blue pxs-apply',
       '保存选中的（最多 ' + MAX_APPLY + ' 个，放进备选池当备份；固定 IP 在上面单独设）');
     applyBtn.disabled = true; box.appendChild(applyBtn);
     overlay.appendChild(box); document.body.appendChild(overlay);
-    var ctrl = null, sorted = [], currentPinKey = null;
+    var ctrl = null, sorted = [], currentPinKey = null, modalFilter = 'all', modalDirect = false;
     /* 打开筛选时先读当前锁定 IP，列表标注、写回保护都用它；读不到不拦筛选 */
     fetchCurrentPin().then(function (info) { if (info) currentPinKey = info.pin; }).catch(function () { });
     function close() { if (ctrl) ctrl.abort(); overlay.remove(); }
     closeBtn.onclick = close;
     overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
     cancelBtn.onclick = function () { if (ctrl) ctrl.abort(); };
-    function renderList(direct) {
+    function modalBadgeRowOf(r) {
+      var isPin = currentPinKey && parseEndpointKey(currentPinKey) &&
+        parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
+      return { isCurrent: !!isPin, exitKind: r.exitKind, asnKind: r.asnKind,
+        city: r.city, ms: (!modalDirect && r.ok) ? r.ms : null, direct: modalDirect,
+        uncheckedConnect: !!(r.note && r.note.indexOf('未测连通') !== -1), ok: r.ok };
+    }
+    function updateSelectedNote() {
+      var n = sorted.filter(function (r) { return r._checked; }).length;
+      var hidden = sorted.filter(function (r) {
+        return r._checked && !matchesBadgeFilter(modalBadgeRowOf(r), modalFilter); }).length;
+      selectedNote.textContent = sorted.length
+        ? '已选 ' + n + ' 个' + (hidden ? '（其中 ' + hidden + ' 个被筛选藏起来了，保存时一起保存）' : '') + '。'
+        : '';
+    }
+    function renderModalChips() {
+      renderFilterChips(modalFilterBox, MODAL_BADGE_FILTERS,
+        sorted.map(modalBadgeRowOf), modalFilter, function (key) {
+          modalFilter = key; renderList(modalDirect, true);
+        });
+    }
+    function renderList(direct, keepChecked) {
+      modalDirect = direct;
+      if (keepChecked) {
+        list.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+          if (sorted[Number(cb.dataset.idx)]) sorted[Number(cb.dataset.idx)]._checked = cb.checked;
+        });
+      } else {
+        modalFilter = 'all';
+        sorted.forEach(function (r) { delete r._checked; });
+      }
+      renderModalChips();
       list.innerHTML = '';
       var autoChecked = 0;
       sorted.forEach(function (r, i) {
         annotateExit(r);
+        if (!matchesBadgeFilter(modalBadgeRowOf(r), modalFilter)) return;
         var disqualified = r.exitQualified === false;
         var line = el('div', 'pxs-item' + (r.ok && !disqualified ? '' : ' off'));
         var cb = el('input'); cb.type = 'checkbox'; cb.disabled = !r.ok || disqualified;
-        cb.checked = r.ok && !disqualified && autoChecked < MAX_APPLY;
+        if (keepChecked || typeof r._checked === 'boolean') cb.checked = !!r._checked && !cb.disabled;
+        else { cb.checked = r.ok && !disqualified && autoChecked < MAX_APPLY; }
         if (cb.checked) autoChecked++;
+        r._checked = cb.checked;
         cb.dataset.idx = i;
+        cb.addEventListener('change', function () { r._checked = cb.checked; updateSelectedNote(); });
         line.appendChild(cb);
         var isPin = currentPinKey && parseEndpointKey(currentPinKey) &&
           parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
@@ -46193,7 +46346,10 @@
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
           (direct ? ' · 目录候选·未实时验证'
             : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)));
-        line.appendChild(text);
+        var badges = badgeBox(modalBadgeRowOf(r));
+        var textWrap = el('div'); textWrap.style.flex = '1 1 auto'; textWrap.style.minWidth = '0';
+        textWrap.appendChild(text); textWrap.appendChild(badges);
+        line.appendChild(textWrap);
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '150px';
         exitIn.placeholder = '实测出口（可选）';
         exitIn.title = '填 IP 检测站看到的出口，当场看出口稳不稳；不合格直接淘汰，不能选';
@@ -46209,16 +46365,21 @@
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
             (direct ? ' · 目录候选·未实时验证'
               : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note));
+          renderBadges(badges, modalBadgeRowOf(r));
+          r._checked = cb.checked; renderModalChips(); updateSelectedNote();
           applyBtn.disabled = !sorted.some(function (x) { return x.ok && x.exitQualified !== false; });
         });
         line.appendChild(exitIn);
         list.appendChild(line);
       });
+      if (sorted.length && !list.children.length)
+        list.appendChild(el('p', 'pxs-note', '这一类现在没有，点「全部」看全部。'));
+      updateSelectedNote();
       applyBtn.disabled = !sorted.some(function (r) { return r.ok && r.exitQualified !== false; });
     }
     startBtn.onclick = function () {
       startBtn.disabled = true; cancelBtn.disabled = false; applyBtn.disabled = true;
-      list.innerHTML = ''; sorted = [];
+      list.innerHTML = ''; sorted = []; modalFilter = 'all'; modalFilterBox.innerHTML = ''; selectedNote.textContent = '';
       status.textContent = '正在拉取公共目录…';
       ctrl = new AbortController();
       var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
@@ -46319,8 +46480,12 @@
     applyBtn.onclick = function () {
       if (applying) return;
       var picked = [], pickedDq = 0;
-      list.querySelectorAll('input[type=checkbox]:checked').forEach(function (cb) {
-        var r = annotateExit(sorted[Number(cb.dataset.idx)]);
+      list.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        if (sorted[Number(cb.dataset.idx)]) sorted[Number(cb.dataset.idx)]._checked = cb.checked;
+      });
+      sorted.forEach(function (r0) {
+        if (!r0._checked) return;
+        var r = annotateExit(r0);
         if (r.exitQualified === false) pickedDq++;
         else picked.push(r);
       });
@@ -46446,7 +46611,9 @@
     pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
     var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
     wrap.appendChild(pinBox);
+    var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; wrap.appendChild(poolFilterBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
+    var poolFilter = 'all';
     var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
     var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐个测 AI 能不能用'); aiBtn.type = 'button';
     var aiNote = el('span', 'pxs-note', '出口会变的、走 IPv6 出口的，先淘汰，不测也不能设成固定 IP。其余逐个测 ChatGPT、Claude、Gemini、Google、X 五个站能不能真用上：点一次测一轮，一个一个慢慢测，不自动跑。五站都真通才算全通；只是连上了门、证书对不上，不算——Gemini/Google 这样时可能报地区不能用（真机试过）。这个检测测不出出口是不是它自己，要自己刷 IP 检测站看，多次不变才算数。每行还标了是不是住宅宽带，查不到标未知，只作参考。');
@@ -46550,7 +46717,7 @@
           var av = asnLabelForEndpoint(ep, asnMap || loadAsnMap());
           return { endpoint: ep, sites: cache[ep].sites, ts: cache[ep].ts,
             okCount: cache[ep].sites.filter(function (x) { return x.ok; }).length,
-            asnLabel: av.label };
+            asnKind: av.kind, asnLabel: av.label };
         });
       aiBox.innerHTML = '';
       if (!rows.length) { aiCacheNote.textContent = ''; return; }
@@ -46564,6 +46731,8 @@
         var head = el('div'); head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
         head.appendChild(el('span', '', r.endpoint));
         head.appendChild(el('span', 'pxs-note', v.label + (tier === '证书对得上' ? ' · 证书对得上' : '')));
+        var badges = badgeBox({ exitKind: gate.kind, asnKind: r.asnKind, sites: r.sites,
+          tier: tier, stale: aiCacheStale(r, now) });
         var detail = el('span', 'pxs-note', gate.label + ' · ' + r.asnLabel + ' · ' + sitesTextOf(r) +
           (v.warning ? ' · ' + v.warning : '') + ' · ' + aiCacheLabel(r, now));
         var pinBtn = el('button', 'pxs-btn pxs-btn-ghost',
@@ -46575,7 +46744,7 @@
         pinBtn.onclick = function () {
           setPin(r.endpoint, v.full && !aiCacheStale(r, Date.now()), pinBtn);
         };
-        line.appendChild(head); line.appendChild(detail); line.appendChild(pinBtn);
+        line.appendChild(head); line.appendChild(badges); line.appendChild(detail); line.appendChild(pinBtn);
         aiBox.appendChild(line);
       });
     }
@@ -46593,24 +46762,29 @@
       var rowEls = {}, toTest = [], skipped = [];
       endpoints.forEach(function (ep) {
         var gate = canPin(ep);
-        var asnLabel = asnLabelForEndpoint(ep, asnMap).label;
+        var asnInfo = asnLabelForEndpoint(ep, asnMap);
+        var asnLabel = asnInfo.label;
         var line = el('div'); line.style.flexDirection = 'column'; line.style.alignItems = 'stretch';
         var head = el('div'); head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
         head.appendChild(el('span', '', ep));
         var score = el('span', 'pxs-note', gate.allowed ? '待测…' : '淘汰'); head.appendChild(score);
+        var badges = badgeBox({ exitKind: gate.kind, asnKind: asnInfo.kind, aiPending: gate.allowed });
         var detail = el('span', 'pxs-note', gate.label + ' · ' + asnLabel);
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '180px';
         exitIn.placeholder = '实测出口（可选）';
         exitIn.title = '填 IP 检测站看到的出口 IP，当场判单一出口/IPv6出口/NAT池跳变；不合格禁设锁定';
         var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为固定 IP'); pinBtn.type = 'button';
         pinBtn.style.display = 'none'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
-        line.appendChild(head); line.appendChild(detail); line.appendChild(exitIn); line.appendChild(pinBtn);
+        line.appendChild(head); line.appendChild(badges); line.appendChild(detail); line.appendChild(exitIn); line.appendChild(pinBtn);
         aiBox.appendChild(line);
-        rowEls[ep] = { line: line, score: score, detail: detail, pinBtn: pinBtn, exitIn: exitIn, gate: gate, asnLabel: asnLabel };
+        rowEls[ep] = { line: line, score: score, detail: detail, badges: badges, pinBtn: pinBtn, exitIn: exitIn, gate: gate, asnKind: asnInfo.kind, asnLabel: asnLabel };
         if (gate.allowed) toTest.push(ep); else skipped.push(ep);
         exitIn.addEventListener('input', function () {
           var g = canPin(ep, exitIn.value);
           rowEls[ep].gate = g;
+          renderBadges(rowEls[ep].badges, { exitKind: g.kind, asnKind: rowEls[ep].asnKind,
+            sites: rowEls[ep].sites, tier: rowEls[ep].tier,
+            aiPending: !rowEls[ep].sites && g.allowed });
           detail.textContent = g.label + ' · ' + rowEls[ep].asnLabel + (rowEls[ep].sitesText ? ' · ' + rowEls[ep].sitesText : '') +
             (rowEls[ep].warning ? ' · ' + rowEls[ep].warning : '');
           if (pinBtn.style.display !== 'none') {
@@ -46635,6 +46809,9 @@
           ui.full = v.full;
           ui.handshakeFull = v.allOk && !v.full;
           ui.warning = v.warning;
+          ui.sites = r.sites; ui.tier = summarizeTier(r);
+          renderBadges(ui.badges, { exitKind: ui.gate.kind, asnKind: ui.asnKind,
+            sites: r.sites, tier: ui.tier });
           if (ui.full && ui.gate.allowed) ui.line.className = 'main';
           if (v.warning && ui.detail.textContent.indexOf(v.warning) === -1)
             ui.detail.textContent += ' · ' + v.warning;
@@ -46649,6 +46826,8 @@
         });
         skipped.forEach(function (ep) {
           var ui = rowEls[ep];
+          renderBadges(ui.badges, { exitKind: ui.gate.kind, asnKind: ui.asnKind,
+            sites: ui.sites, tier: ui.tier, aiPending: !ui.sites && ui.gate.allowed });
           ui.pinBtn.style.display = '';
           ui.pinBtn.disabled = !ui.gate.allowed;
           ui.pinBtn.textContent = ui.gate.allowed ? '设为固定 IP（还没测 AI）' : '淘汰·不能设固定 IP';
@@ -46698,6 +46877,9 @@
             : ' ✗' + (x.note || ''));
         }).join(' · ');
         ui.warning = verdict.warning;
+        ui.sites = row.sites; ui.tier = tier;
+        renderBadges(ui.badges, { exitKind: ui.gate.kind, asnKind: ui.asnKind,
+          sites: row.sites, tier: tier });
         ui.detail.textContent = ui.gate.label + ' · ' + (row.asnLabel || ui.asnLabel) + ' · ' + ui.sitesText +
           (verdict.warning ? ' · ' + verdict.warning : '');
       }, asnMap).then(finishRows).catch(function (e) {
@@ -46730,7 +46912,7 @@
           return r.json().then(function (d) { return { ok: r.ok, d: d }; });
         })
         .then(function (out) {
-          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败，不代表没设固定 IP，刷新再看')); poolBox.innerHTML = ''; return; }
+          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败，不代表没设固定 IP，刷新再看')); poolBox.innerHTML = ''; poolFilterBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
           currentPinKey2 = st ? st.pin : null;
           if (exitInput.value) exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '';
@@ -46741,13 +46923,28 @@
             pinMain.appendChild(el('b', '', st ? st.pin : '还没记录（还没用过，或还没保存好）'));
             if (st) {
               var pinGate = canPin(st.pin);
+              var pinAsn = asnLabelForEndpoint(st.pin, asnMap);
+              pinMain.appendChild(badgeBox({ isCurrent: true, exitKind: pinGate.kind,
+                asnKind: pinAsn.kind, verified: st.verified, pending: st.pending }));
               pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验通' : '先用着·还没验通') + ' · ' + (st.pending ? '还没保存好' : '已保存') +
                 ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗出口稳的设为固定 IP') +
-                ' · ' + asnLabelForEndpoint(st.pin, asnMap).label));
+                ' · ' + pinAsn.label));
             }
             poolBox.innerHTML = '';
             var aiCache = loadAiCache(), cacheNow = Date.now();
-            buildPoolView(cfgValue, st, asnMap).forEach(function (r) {
+            var poolRows = buildPoolView(cfgValue, st, asnMap);
+            var poolBadgeRowOf = function (r) {
+              var c = aiCache[r.endpoint];
+              return { role: r.role, isCurrent: r.role.indexOf('现在用的固定 IP') === 0,
+                exitKind: r.exitKind, asnKind: r.asnKind, sunk: r.sunk,
+                sites: c ? c.sites : null, stale: c ? aiCacheStale(c, cacheNow) : false };
+            };
+            renderFilterChips(poolFilterBox, POOL_BADGE_FILTERS,
+              poolRows.map(poolBadgeRowOf), poolFilter, function (key) {
+                poolFilter = key; renderPinPool(asnMap);
+              });
+            poolRows.forEach(function (r) {
+              if (!matchesBadgeFilter(poolBadgeRowOf(r), poolFilter)) return;
               var isCurrent = r.role.indexOf('现在用的固定 IP') === 0;
               var line = el('div', isCurrent ? 'main' : '');
               line.style.flexWrap = 'wrap'; line.style.alignItems = 'center';
@@ -46755,6 +46952,9 @@
               var cached = aiCache[r.endpoint];
               var cacheText = cached
                 ? ' · ' + aiVerdict({ sites: cached.sites }).label + ' · ' + aiCacheLabel(cached, cacheNow) : '';
+              var poolBadges = badgeBox(poolBadgeRowOf(r));
+              poolBadges.style.flex = '1 1 100%';
+              line.appendChild(poolBadges);
               line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 以前被换下过' : '') + cacheText));
               /* 备选每行直接设锁定：点一颗换一颗，不用先全池检测；
                * setpin 服务端复核探针，不过降级暂定·未验通（回报明说） */
@@ -46768,6 +46968,8 @@
               line.appendChild(rowPinBtn);
               poolBox.appendChild(line);
             });
+            if (poolRows.length && !poolBox.children.length)
+              poolBox.appendChild(el('span', 'pxs-note', '这一类现在没有，点「全部」看全部。'));
             renderCachedAi(asnMap);
           }
           var asnMap0 = loadAsnMap();
