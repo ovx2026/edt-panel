@@ -45479,7 +45479,7 @@
       ok: json.success === true,
       ms: (typeof json.responseTime === 'number' && json.responseTime > 0) ? json.responseTime : null,
       exitObserved: exit, exitSource: exit ? '外部API' : null,
-      note: json.success ? (exit ? ('出口 ' + exit) : '可用·出口未实测')
+      note: json.success ? (exit ? ('出口 ' + exit) : '可用·出口还没测')
         : (JSON.stringify(json.probe_results || '').includes('not available in Snippets')
           ? '检测API后端故障' : '不可用') });
   }
@@ -45554,7 +45554,7 @@
         for (var k = 0; k < boolKeys.length; k++) {
           if (typeof o[boolKeys[k]] === 'boolean') {
             base.ok = o[boolKeys[k]];
-            base.note = base.ok ? (base.exitObserved ? '出口 ' + base.exitObserved : '自定义API判定可用·出口未实测') : '不可用';
+            base.note = base.ok ? (base.exitObserved ? '出口 ' + base.exitObserved : '你的检测接口说可用·出口还没测') : '不可用';
             return annotateExit(base);
           }
         }
@@ -45570,7 +45570,7 @@
       base.note = '出口 ' + text; return annotateExit(base);
     }
     if (/^(true|ok|success|available|alive)$/i.test(text)) {
-      base.ok = true; base.note = '自定义API判定可用·出口未实测'; return annotateExit(base);
+      base.ok = true; base.note = '你的检测接口说可用·出口还没测'; return annotateExit(base);
     }
     if (/^(false|fail|failed|unavailable|dead)$/i.test(text)) {
       base.ok = false; base.note = '不可用'; return annotateExit(base);
@@ -45672,15 +45672,15 @@
         asn: e ? e.asn : null, asnOrg: e ? e.org : '' }) : null;
       return { endpoint: k, role: role, sunk: sunk.indexOf(k) !== -1,
         exitKind: v ? v.exitKind : 'unmeasured', exitQualified: v ? v.exitQualified : null,
-        exitLabel: v ? v.exitLabel : '出口未实测',
+        exitLabel: v ? v.exitLabel : '出口还没测',
         asn: e ? e.asn : null,
         asnKind: v ? v.asnKind : 'unknown', asnLabel: v ? v.asnLabel : 'ASN未知（目录/检测API未给，不编造）' };
     }
     var rows = list.map(function (k) {
-      return rowFor(k, pinState && pinState.pin === k ? '当前锁定 IP（锁美）' : '备份');
+      return rowFor(k, pinState && pinState.pin === k ? '现在用的固定 IP（美国出口）' : '备份');
     });
     if (pinState && pinState.pin && list.indexOf(pinState.pin) === -1)
-      rows.unshift(rowFor(pinState.pin, '当前锁定 IP（锁美，不在当前列表）'));
+      rows.unshift(rowFor(pinState.pin, '现在用的固定 IP（不在当前列表里）'));
     return rows;
   }
   /* AI 可达检测（面板端）：no-cors 只能判浏览器当前网络可达，判不了出口国家/账号可用 */
@@ -45751,9 +45751,9 @@
    * 旧 Worker 不回 san/tier 时返回空（未知不冒充仅握手），新旧互容。 */
   function summarizeTier(row) {
     var sites = (row && row.sites) || [];
-    if (sites.some(function (x) { return x.tier === '全转发档'; })) return '全转发档';
-    if (sites.some(function (x) { return x.san === true; })) return 'SAN匹配';
-    if (sites.some(function (x) { return x.ok && x.san === false; })) return '仅握手';
+    if (sites.some(function (x) { return x.tier === '证书对得上'; })) return '证书对得上';
+    if (sites.some(function (x) { return x.san === true; })) return '证书对得上';
+    if (sites.some(function (x) { return x.ok && x.san === false; })) return '只连上门';
     return '';
   }
   /* 全通判据（真机证据 2026-12-24：172.117.126.136 握手 5/5，但
@@ -45764,7 +45764,7 @@
    * 可能被拒」。排序按 SAN 匹配站数优先，握手 5/5 不排成全通推荐。 */
   function aiVerdict(row) {
     var sites = (row && row.sites) || [];
-    var sanOk = function (x) { return !!(x && x.ok && (x.san === true || x.tier === '全转发档')); };
+    var sanOk = function (x) { return !!(x && x.ok && (x.san === true || x.tier === '证书对得上')); };
     var okCount = sites.filter(function (x) { return x.ok; }).length;
     var sanOkCount = sites.filter(sanOk).length;
     var handshake = sites.filter(function (x) { return x.ok && x.san === false; })
@@ -45774,10 +45774,10 @@
     var full = allOk && sanOkCount === AI_TARGETS.length;
     return { okCount: okCount, sanOkCount: sanOkCount, handshake: handshake,
       geminiHandshake: geminiHandshake, allOk: allOk, full: full,
-      label: full ? '全通（5/5 且 SAN 全匹配）'
-        : (allOk ? '握手5/5·非全通（仅握手≠能用）' : okCount + '/5'),
+      label: full ? '五站真全通'
+        : (allOk ? '五站只连上门·不算全通' : okCount + '/5'),
       warning: geminiHandshake
-        ? 'Gemini/Google 仅握手：握手通≠能用，地区可能被拒' : '' };
+        ? 'Gemini/Google 只连上门：可能报地区不能用' : '' };
   }
   /* 检测行排序比较（同单一出口档内）：SAN 匹配站数多者前，再比握手
    * ok 数。握手 5/5（SAN 3）排在 4/5 全 SAN 后面，不作全通推荐。 */
@@ -45838,10 +45838,10 @@
    * 禁用、已证不合格淘汰禁用，其余可设（setpin 服务端复核探针，
    * 不过降级暂定·未验通，文案在 setPin 回报里明说）。 */
   function pinButtonState(endpoint, isCurrent) {
-    if (isCurrent) return { disabled: true, label: '当前锁定' };
+    if (isCurrent) return { disabled: true, label: '现在用的固定 IP' };
     var gate = canPin(endpoint);
-    if (!gate.allowed) return { disabled: true, label: '淘汰·不可设锁定' };
-    return { disabled: false, label: '设为锁定 IP' };
+    if (!gate.allowed) return { disabled: true, label: '淘汰·不能设固定 IP' };
+    return { disabled: false, label: '设为固定 IP' };
   }
   /* 出口核实判据（真机证据 2026-12-23：锁定 IPv4、出口却是同机双栈 IPv6，
    * 国家对但 IP 没锁住）：把 IP 检测站看到的出口与当前锁定 IP 对照分三形态——
@@ -45852,12 +45852,12 @@
   function classifyExit(pinKey, observed) {
     var pin = pinKey ? parseEndpointKey(pinKey) : null;
     var obs = String(observed || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-    if (!pin || !validIp(obs)) return { kind: 'unknown', label: '填 IP 检测站看到的出口 IP 再判' };
+    if (!pin || !validIp(obs)) return { kind: 'unknown', label: '把 IP 检测站看到的出口填进来再判断' };
     if (obs === pin.ip.toLowerCase() && obs.indexOf(':') === -1)
-      return { kind: 'locked', label: '单一出口：出口=锁定 IP，多刷几次不变才算锁住' };
+      return { kind: 'locked', label: '出口就是固定 IP 本身，多刷几次不变才算锁住' };
     if (obs.indexOf(':') !== -1)
-      return { kind: 'ipv6-exit', label: 'IPv6 出口·淘汰：双栈主机走了 v6 出口，国家可能对但 IP 没锁住，换一颗' };
-    return { kind: 'mismatch', label: 'NAT池/anycast跳变·淘汰：出口≠锁定 IP（入口≠出口），换一颗' };
+      return { kind: 'ipv6-exit', label: '淘汰：出口走了 IPv6，国家可能对，但 IP 没锁住，换一颗' };
+    return { kind: 'mismatch', label: '淘汰：出口不是固定 IP 本身，会变，换一颗' };
   }
   /* 单一出口判据（筛选第一标准，用户定版 2026-12-23）：出口=IP 本身、只
    * IPv4 无 IPv6 出口、非 anycast/NAT 池出口不跳。四形态：
@@ -45868,11 +45868,11 @@
    * Worker checkip 测不了出口，不在此假装。 */
   var KNOWN_EXIT_SAMPLES = {
     '159.60.146.82': { kind: 'nat-mismatch', exit: '23.158.32.x',
-      label: 'NAT池跳变·淘汰（真机样本：出口 23.158.32.x 跳变）' },
+      label: '淘汰：出口会变（实测出口在 23.158.32 段里跳）' },
     '104.237.132.51': { kind: 'ipv6-exit', exit: '2600:3c00::2000:e1ff:fe24:7c97',
-      label: 'IPv6出口·淘汰（真机样本：双栈 v6 出口）' },
+      label: '淘汰：出口走了 IPv6（实测过）' },
     '104.168.125.179': { kind: 'single', exit: '104.168.125.179',
-      label: '单一出口（真机样本：出口=本身）' }
+      label: '出口就是它自己（实测过）' }
   };
   function classifyCandidateExit(ip, observed, source) {
     var cand = String(ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
@@ -45880,17 +45880,17 @@
     var src = source ? '（' + source + '）' : '';
     if (cand.indexOf(':') !== -1)
       return { kind: 'ipv6-exit', qualified: false, exit: validIp(obs) ? obs : null,
-        label: 'IPv6候选·淘汰：只收 IPv4 单一出口' };
+        label: '淘汰：这是 IPv6，只收 IPv4' };
     if (!validIp(obs))
-      return { kind: 'unmeasured', qualified: null, exit: null, label: '出口未实测' };
+      return { kind: 'unmeasured', qualified: null, exit: null, label: '出口还没测' };
     if (obs === cand)
       return { kind: 'single', qualified: true, exit: obs,
-        label: '单一出口：出口=本身' + src + (source === '外部API' ? '，真机多次不变才算数' : '') };
+        label: '出口就是它自己' + src + (source === '外部API' ? '，自己多刷几次不变才算数' : '') };
     if (obs.indexOf(':') !== -1)
       return { kind: 'ipv6-exit', qualified: false, exit: obs,
-        label: 'IPv6出口·淘汰：出口 ' + obs + src };
+        label: '淘汰：出口走了 IPv6，出口是 ' + obs + src };
     return { kind: 'nat-mismatch', qualified: false, exit: obs,
-      label: 'NAT池/anycast跳变·淘汰：出口 ' + obs + '≠本身' + src };
+      label: '淘汰：出口会变，出口是 ' + obs + '，不是它自己' + src };
   }
   /* 给候选/池行标注出口形态（原地写 exitKind/exitQualified/exitLabel/exitObserved）。
    * userObserved 传用户刚填的实测值（空串=清掉实测、回落样本/API/未实测）。 */
@@ -45927,12 +45927,12 @@
    * 设后刷检测站核出口（测出口须先路由经它，这是唯一真机测法）。 */
   function canPin(endpointKey, userObserved) {
     var ep = parseEndpointKey(endpointKey);
-    if (!ep) return { allowed: false, kind: 'unknown', label: '端点不合规，不可设为锁定' };
+    if (!ep) return { allowed: false, kind: 'unknown', label: '这个 IP 格式不对，不能设' };
     var r = annotateExit({ ip: ep.ip, port: ep.port, ok: true }, userObserved);
     if (r.exitQualified === false)
-      return { allowed: false, kind: r.exitKind, label: r.exitLabel + '，不可设为锁定' };
+      return { allowed: false, kind: r.exitKind, label: r.exitLabel + '，不能设为固定 IP' };
     return { allowed: true, kind: r.exitKind,
-      label: r.exitQualified === true ? r.exitLabel : '出口未实测：可设锁定，设后刷 IP 检测站核出口=它本身且多次不变，不合格换一颗' };
+      label: r.exitQualified === true ? r.exitLabel : '出口还没测：可以先设，设后刷 IP 检测站看出口是不是它自己，多次不变才算数，不对就换一颗' };
   }
   /* 落地自检响应解析：只取类型/出口IP/国家/延迟，响应里就算混进凭据字段也丢弃不显示 */
   function parseLandingCheck(d) {
@@ -46139,7 +46139,7 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '第一标准单一出口：出口=IP 本身、只 IPv4、NAT 池/anycast 跳变与 IPv6 出口淘汰（不可勾选写回），排序单一出口优先、未实测次之、淘汰垫底，再比延迟。候选来自 cmliu 公共目录（每日验证更新）。验证顺序：自定义检测 API（填了优先）→ 内置检测 API → 目录直选；接口故障或格式不识别自动切下一层。外部 API 出口字段语义未核实，只作淘汰/排序参考；每行可填出口实测值（IP 检测站看到的）当场判。未实测可进备选池，设锁定后必须真机核出口多次不变。筛选不经过你的 Worker，Worker 也测不了出口形态，判不了全转发成色。每行另标住宅 ASN（目录 ASN 对照美国住宅运营商名单，NanoIP 数据集 CC BY 4.0 快照 2026-12-16）：名单是厂商数据可能漏/误，只作参考排序——同一单一出口档内住宅优先，不在名单不淘汰，ASN 未知不编造。'));
+      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。筛选不经过你的 Worker。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
     var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
@@ -46164,7 +46164,7 @@
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var list = el('div'); box.appendChild(list);
     var applyBtn = el('button', 'pxs-btn pxs-btn-blue pxs-apply',
-      '写回选中（最多 ' + MAX_APPLY + ' 个，进备选池（备份）；锁定 IP 在上方单独设）');
+      '保存选中的（最多 ' + MAX_APPLY + ' 个，放进备选池当备份；固定 IP 在上面单独设）');
     applyBtn.disabled = true; box.appendChild(applyBtn);
     overlay.appendChild(box); document.body.appendChild(overlay);
     var ctrl = null, sorted = [], currentPinKey = null;
@@ -46189,14 +46189,14 @@
         var isPin = currentPinKey && parseEndpointKey(currentPinKey) &&
           parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
         var text = el('span', '', buildCheckTarget(r) + ' ' + (r.city || '') +
-          (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
-          (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 连通未测（先淘汰未送检，填实测复判后写回须真机验）' : '') +
+          (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
+          (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
           (direct ? ' · 目录候选·未实时验证'
             : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)));
         line.appendChild(text);
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '150px';
-        exitIn.placeholder = '出口实测值（可选）';
-        exitIn.title = '填 IP 检测站看到的出口 IP，当场判单一出口/IPv6出口/NAT池跳变；不合格立即淘汰禁勾选';
+        exitIn.placeholder = '实测出口（可选）';
+        exitIn.title = '填 IP 检测站看到的出口，当场看出口稳不稳；不合格直接淘汰，不能选';
         if (r.exitSource === '实测输入' && r.exitObserved) exitIn.value = r.exitObserved;
         exitIn.addEventListener('input', function () {
           annotateExit(r, exitIn.value);
@@ -46205,8 +46205,8 @@
           if (dq) cb.checked = false;
           line.className = 'pxs-item' + (r.ok && !dq ? '' : ' off');
           text.textContent = buildCheckTarget(r) + ' ' + (r.city || '') +
-            (isPin ? ' · 当前锁定 IP（锁美）' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
-          (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 连通未测（先淘汰未送检，填实测复判后写回须真机验）' : '') +
+            (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
+          (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
             (direct ? ' · 目录候选·未实时验证'
               : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note));
           applyBtn.disabled = !sorted.some(function (x) { return x.ok && x.exitQualified !== false; });
@@ -46239,7 +46239,7 @@
           cands = toVerify;
           if (!cands.length) {
             sorted = sortResults(preDq);
-            status.textContent = '候选 ' + preDq.length + ' 个单一出口全不合格，已淘汰，无可验证/写回。换地区再试，或填出口实测值复判。';
+            status.textContent = '候选 ' + preDq.length + ' 个出口全不合格，已淘汰。换个地区再试，或填实测出口重新判断。';
             renderList(false); return null;
           }
           /* 验证层顺序：自定义 API（填了优先）→ 内置 API → 目录直选。
@@ -46259,7 +46259,7 @@
             rememberAsn(sorted, '目录');
             status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，未实时验证、出口多为未实测' +
               (dq ? '，已知不合格淘汰 ' + dq + ' 个（禁勾选）' : '') +
-              '。勾选写回后请更新订阅真机验出口。';
+              '。选好保存后，更新订阅自己验出口。';
             renderList(true); return null;
           }
           function tryLayer(i) {
@@ -46279,7 +46279,7 @@
                 out.results.unshift(probe);
                 out.preDq = preDq;
                 var faults = countBackendFaults(out.results);
-                if (faults) out.faultNote = layer.name + '后续批次后端故障 ' + faults + '/' + out.results.length + ' 条（探针时正常），故障条已按不可用计。';
+                if (faults) out.faultNote = layer.name + '后续批次后端故障 ' + faults + '/' + out.results.length + ' 条（先试的那条是好的），坏的已按不可用算。';
                 if (layerNotes.length) out.layerNote = layerNotes.join('；') + '，已切' + layer.name + '。';
                 return out;
               });
@@ -46293,25 +46293,25 @@
         })
         .then(function (out) {
           if (!out) return;
-          if (out.cancelled) { status.textContent = '已取消，未写回任何配置。'; return; }
+          if (out.cancelled) { status.textContent = '已取消，什么都没改。'; return; }
           sorted = sortResults(out.results.concat(out.preDq || []).map(function (r) { return annotateExit(r); }));
           rememberAsn(sorted, '目录');
           var okCount = sorted.filter(function (r) { return r.ok; }).length;
           var singleCount = sorted.filter(function (r) { return r.ok && r.exitQualified === true; }).length;
           var dqCount = sorted.filter(function (r) { return r.ok && r.exitQualified === false; }).length;
           var unCount = okCount - singleCount - dqCount;
-          if (!okCount) { status.textContent = (out.faultNote ? out.faultNote : '零可用候选：该批候选全灭') + '，未写回。换地区或稍后重试。'; return; }
-          if (singleCount + unCount === 0) { status.textContent = '可用 ' + okCount + ' 个但单一出口全不合格（IPv6出口/NAT池跳变淘汰 ' + dqCount + ' 个），无可写回。换地区或稍后重试。'; renderList(false); return; }
+          if (!okCount) { status.textContent = (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。'; return; }
+          if (singleCount + unCount === 0) { status.textContent = '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
           status.textContent = (out.layerNote || '') + (out.faultNote || '') + '可用 ' + okCount + '/' + sorted.length +
-            '：单一出口 ' + singleCount + '、未实测 ' + unCount + '、淘汰 ' + dqCount +
+            '：出口稳的 ' + singleCount + '、还没测出口的 ' + unCount + '、淘汰 ' + dqCount +
             '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && r.asnKind === 'residential'; }).length +
-            ' 个（名单参考）。单一出口优先排序，同档住宅ASN优先再比延迟。勾选后写回（淘汰禁勾选）。';
+            ' 个是住宅宽带（名单只作参考）。出口稳的排前面，住宅的再往前。选好点保存，淘汰的不能选。';
           renderList(false);
         })
         .catch(function (e) {
           status.textContent = (ctrl && ctrl.signal.aborted)
-            ? '已取消，未写回任何配置。'
-            : '目录拉取失败（' + e.message + '），未写回。检查网络后重试。';
+            ? '已取消，什么都没改。'
+            : '拉目录失败（' + e.message + '），什么都没改。检查网络后重试。';
         })
         .finally(function () { startBtn.disabled = false; cancelBtn.disabled = true; ctrl = null; });
     };
@@ -46324,14 +46324,14 @@
         if (r.exitQualified === false) pickedDq++;
         else picked.push(r);
       });
-      if (pickedDq) { status.textContent = '勾选里有 ' + pickedDq + ' 个单一出口不合格（淘汰），已剔除不写回。'; }
-      if (!picked.length) { status.textContent = '先勾选至少一个单一出口合格或未实测的 IP（淘汰不可写回）。'; return; }
-      if (picked.length > MAX_APPLY) { status.textContent = '最多写回 ' + MAX_APPLY + ' 个，请减少勾选。'; return; }
+      if (pickedDq) { status.textContent = '你选的里面有 ' + pickedDq + ' 个出口不合格，已去掉，不保存。'; }
+      if (!picked.length) { status.textContent = '先选至少一个出口稳的、或还没测出口的 IP（淘汰的不能选）。'; return; }
+      if (picked.length > MAX_APPLY) { status.textContent = '最多保存 ' + MAX_APPLY + ' 个，请减少勾选。'; return; }
       var input = document.getElementById('proxyIP');
       var auto = document.getElementById('autoProxy');
-      if (!input) { status.textContent = '找不到 ProxyIP 输入框，未写回。'; return; }
+      if (!input) { status.textContent = '找不到 ProxyIP 输入框，什么都没改。'; return; }
       applying = true; applyBtn.disabled = true;
-      status.textContent = '写回前核对当前锁定 IP（锁美）健康状态…';
+      status.textContent = '保存前先看看现在用的固定 IP 还好不好…';
       /* 写回保护健康锁定：先读当前锁定并探活，健康/验不了不许被新结果挤掉；
        * 探针实测不健康才允许替换。保护时写回后还要把锁定记录衔接到新池
        * （池列表变了池标识就变，旧锁定记录不会自动跟过来）。 */
@@ -46345,7 +46345,7 @@
           : { list: picked, protected: false, dropped: null, already: false, droppedDisqualified: [] };
         if (!guard.list.length) {
           applying = false; applyBtn.disabled = false;
-          status.textContent = '写回列表只剩单一出口不合格项，已全部淘汰，未写回。';
+          status.textContent = '选的里面只剩出口不合格的，全部淘汰，什么都没改。';
           return;
         }
         /* 写回时把 ASN 随候选存映射：保存回池子后备份行/检测行继续带标签 */
@@ -46357,19 +46357,19 @@
         input.dispatchEvent(new Event('change', { bubbles: true }));
         var guardNote = '';
         if (guard.droppedDisqualified && guard.droppedDisqualified.length)
-          guardNote += '单一出口不合格淘汰不写回：' +
+          guardNote += '出口不合格的不保存：' +
             guard.droppedDisqualified.map(function (x) { return x.ip; }).join('、') + '。';
         if (ctx.info && guard.pinDisqualified)
-          guardNote += '当前锁定 IP ' + ctx.info.pin + ' ' + guard.pinDisqualified.exitLabel +
+          guardNote += '现在用的固定 IP ' + ctx.info.pin + ' ' + guard.pinDisqualified.exitLabel +
             '，不保护、允许被新结果替换。';
         else if (ctx.info && guard.protected && !guard.already)
-          guardNote = '已保留当前锁定 IP（锁美）' + ctx.info.pin + '（' +
-            (ctx.healthy === true ? '探针验通' : '健康状态验不了，按保护保留') +
+          guardNote = '已保留现在用的固定 IP ' + ctx.info.pin + '（' +
+            (ctx.healthy === true ? '试连验通' : '验不了，先保留不动') +
             '，未被筛选结果挤掉' + (guard.dropped ? '，挤掉勾选末位 ' + buildCheckTarget(guard.dropped) : '') + '）。';
         else if (ctx.info && guard.protected && guard.already)
-          guardNote = '当前锁定 IP（锁美）' + ctx.info.pin + ' 已在写回列表内。';
+          guardNote = '现在用的固定 IP（美国出口）' + ctx.info.pin + ' 已在写回列表内。';
         else if (ctx.info && ctx.healthy === false)
-          guardNote = '当前锁定 IP ' + ctx.info.pin + ' 探针实测不通，允许被新结果替换。';
+          guardNote = '现在用的固定 IP ' + ctx.info.pin + ' 试连不通，可以被新的换掉。';
         var done = function (okSave) {
           if (!okSave) {
             applying = false; applyBtn.disabled = false;
@@ -46380,8 +46380,8 @@
           }
           var finish = function (pinNote) {
             applying = false; applyBtn.disabled = false;
-            status.textContent = '已写回并保存：' + targetValue + '。' + guardNote + pinNote +
-              '请更新订阅后刷 IP 检测站核对出口=锁定 IP 且多次不变；出口若是 IPv6（双栈主机 v6 出口）国家对也不算锁住，换一颗。';
+            status.textContent = '已保存：' + targetValue + '。' + guardNote + pinNote +
+              '更新订阅后刷 IP 检测站，看出口是不是固定 IP 本身、多次不变；出口要是 IPv6，国家对也不算锁住，换一颗。';
             if (global.__pxsRefreshPin) global.__pxsRefreshPin(targetValue);
           };
           if (ctx.info && guard.protected) {
@@ -46393,8 +46393,8 @@
                 if (!r.ok || r.redirected || ct.indexOf('json') === -1) throw new Error('HTTP ' + r.status);
                 return r.json();
               })
-              .then(function () { finish('锁定记录已衔接到新备选池（备份）。'); })
-              .catch(function () { finish('锁定 IP 已保留在列表内，但锁定记录衔接失败（Worker 未更新？），请在上方逐IP检测里重新设为锁定 IP。'); });
+              .then(function () { finish('固定 IP 记录已经跟上新列表。'); })
+              .catch(function () { finish('固定 IP 还在列表里，但记录没跟上，请在上面重新设一次固定 IP。'); });
           } else finish('');
         };
         if (typeof global.saveProxy === 'function') {
@@ -46411,11 +46411,11 @@
           }).catch(function () { done(false); });
         } else {
           applying = false; applyBtn.disabled = false;
-          status.textContent = '已填入输入框（未找到面板保存函数），请手动点保存。' + guardNote;
+          status.textContent = '已填进输入框，请手动点保存。' + guardNote;
         }
       }).catch(function (e) {
         applying = false; applyBtn.disabled = false;
-        status.textContent = '写回前核对失败（' + e.message + '），未写回。';
+        status.textContent = '保存前核对失败（' + e.message + '），什么都没改。';
       });
     };
   }
@@ -46436,35 +46436,35 @@
         set checked(v) { btn.setAttribute('aria-checked', v ? 'true' : 'false'); },
         set disabled(v) { btn.disabled = !!v; } };
     }
-    var pin = makeSwitch('proxyipPinSwitch', '锁定 IP 自动替换（默认开）',
-      '锁定 ProxyIP 就是锁美：出口锁定美国 IP，AI 认美国。它坏了自动换备选池（备份）里的并记住新锁定。关掉回到原版轮换，日常先走锁定也不生效。');
-    var daily = makeSwitch('proxyipDailySwitch', '日常先走锁定 IP（默认开）',
-      '日常先走锁定 IP 为锁美：出口锁定美国 IP 不跳，坏了换备选池（备份）顶上，备份也坏回直连。关掉则直连先行、直连失败才走池，出口会跳、锁不住美。');
-    var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '告警不驱逐锁定 IP（默认关，待你点头）',
-      '默认关=现行定版：源站回 TLS 告警算锁定坏了，本次换备选池（备份）并把旧锁定沉尾。开=告警只换本次连接的备选，不沉尾、不改锁定存档（单站拒绝不驱逐对其他站好用的锁定）。你没点头前保持关，不要开。');
+    var pin = makeSwitch('proxyipPinSwitch', '锁定坏了自动换备份（默认开）',
+      '选一颗美国 IP 当固定出口，AI 看到的就是美国。它坏了，自动换备选池（备份）里的，并记住新的一颗。关掉就回到原版轮着用，下面「日常先走固定出口」也不生效。');
+    var daily = makeSwitch('proxyipDailySwitch', '日常先走固定出口（默认开）',
+      '平时上网先走上面那颗固定美国 IP，出口不跳来跳去。固定 IP 坏了换备份顶上，备份也坏就直接连。关掉则先直接连、连不上才用池子里的，出口会跳，AI 可能不认美国。');
+    var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '单个网站拒绝不换固定 IP（默认关）',
+      '开：某个网站拒绝这颗固定 IP，只这一次改走备份，固定 IP 不换——一个网站不喜欢它，不代表它坏了。真连不上才换。关：被拒绝就算它坏了，马上换备份，旧的放到最后。建议开，出口更稳。');
     var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
-    pinBox.appendChild(el('span', 'pxs-note', '当前锁定 IP（锁美）'));
+    pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
     var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
     wrap.appendChild(pinBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
     var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
-    var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐IP AI全通检测'); aiBtn.type = 'button';
-    var aiNote = el('span', 'pxs-note', '第一标准单一出口：已知不合格（IPv6出口/NAT池跳变）先淘汰、跳过检测且不可设为锁定；其余再测 x/5 与 SAN。手动单次：逐个IP串行测五站（Worker真拨TLS探针读证书SAN、限速），非批量筛选、不自动跑。Google站SAN匹配标全转发档（SAN不验证书链）；全通须 5/5 且 SAN 全匹配，仅握手不算全通——Gemini/Google 仅握手是握手通≠能用、地区可能被拒（真机实证），不作全通推荐；x/5与档位都测不了出口是不是锁定IP本身、也测不了出口地址族——每行填出口实测值当场判，未实测设锁定后刷 IP 检测站核对出口=它本身且多次不变，不合格换一颗。每行另带住宅 ASN 标签（与筛选/备选池同口径，ASN 存本浏览器映射、缺失查公共目录补标，查不到标未知，名单参考不淘汰）。');
+    var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐个测 AI 能不能用'); aiBtn.type = 'button';
+    var aiNote = el('span', 'pxs-note', '出口会变的、走 IPv6 出口的，先淘汰，不测也不能设成固定 IP。其余逐个测 ChatGPT、Claude、Gemini、Google、X 五个站能不能真用上：点一次测一轮，一个一个慢慢测，不自动跑。五站都真通才算全通；只是连上了门、证书对不上，不算——Gemini/Google 这样时可能报地区不能用（真机试过）。这个检测测不出出口是不是它自己，要自己刷 IP 检测站看，多次不变才算数。每行还标了是不是住宅宽带，查不到标未知，只作参考。');
     aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
     var aiCacheNote = el('span', 'pxs-note', ''); wrap.appendChild(aiCacheNote);
     var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
     var exitRow = el('div', 'pxs-row'); exitRow.style.marginTop = '10px';
     var exitInput = el('input', 'pxs-input-wide'); exitInput.style.marginTop = '0';
-    exitInput.placeholder = '出口核实：填 IP 检测站看到的出口 IP（如 2600:... 的 IPv6 出口）';
+    exitInput.placeholder = '出口核对：填 IP 检测站看到的出口（如 2600:... 这种 IPv6）';
     var exitNote = el('span', 'pxs-note', '');
     exitRow.appendChild(exitInput); exitRow.appendChild(exitNote); wrap.appendChild(exitRow);
     var landingRow = el('div', 'pxs-row'); landingRow.style.marginTop = '10px';
-    var landingBtn = el('button', 'pxs-btn pxs-btn-ghost', '落地出口自检'); landingBtn.type = 'button';
-    var landingNote = el('span', 'pxs-note', '手动单次：经当前配置的落地（SOCKS5/HTTP/HTTPS/TURN/SSTP）查出口IP/国家，凭据不回显。节点链式代理/路径临时落地测不了；未配置落地会明说，不拿直连出口冒充。');
+    var landingBtn = el('button', 'pxs-btn pxs-btn-ghost', '查落地出口'); landingBtn.type = 'button';
+    var landingNote = el('span', 'pxs-note', '点一次查一次：看你填的落地代理出口是哪个 IP、哪个国家，密码不显示。没填落地会明说，不会拿直连出口糊弄。节点里临时带的落地测不了。');
     landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); wrap.appendChild(landingRow);
     var quickRow = el('div', 'pxs-row'); quickRow.style.marginTop = '10px';
     quickRow.appendChild(el('span', 'pxs-note',
-      '快捷验证（点开新标签页，走当前节点出口；设锁定后一键验出口是不是锁定 IP 本身、AI 能不能用）：'));
+      '快捷验证（点开走当前节点，设完固定 IP 后点这里看出口对不对、AI 能不能用）：'));
     QUICK_LINKS.forEach(function (q) {
       var a = el('a', 'pxs-btn pxs-btn-ghost', q.name);
       a.href = q.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -46475,11 +46475,11 @@
     wrap.appendChild(quickRow);
     landingBtn.onclick = function () {
       landingBtn.disabled = true;
-      landingNote.textContent = '经落地查询出口中（手动单次）…';
+      landingNote.textContent = '正在查落地出口…';
       fetch('/admin/landingcheck?_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) {
           var ct = r.headers.get('content-type') || '';
-          if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期或 Worker 未更新');
+          if (r.redirected || ct.indexOf('json') === -1) throw new Error('登录过期了，刷新面板重新登录');
           return r.json().then(function (d) {
             if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
             return parseLandingCheck(d);
@@ -46487,17 +46487,17 @@
         })
         .then(function (out) {
           landingNote.textContent = out.success
-            ? '落地出口：' + out.ip + '（' + out.loc + (out.type ? '，经 ' + out.type : '') +
+            ? '落地出口是：' + out.ip + '（' + out.loc + (out.type ? '，经 ' + out.type : '') +
               (out.ms != null ? '，' + out.ms + 'ms' : '') + '）' +
               (out.ip.indexOf(':') !== -1 ? '。注意出口是 IPv6，核对 AI 是否认这个出口。' : '。')
-            : '落地自检未通：' + out.error + '。';
+            : '落地没查通：' + out.error + '。';
         })
         .catch(function (e) { landingNote.textContent = '落地自检失败（' + e.message + '）。'; })
         .finally(function () { landingBtn.disabled = false; });
     };
     var currentPoolRaw = '', currentPinKey2 = null;
     exitInput.addEventListener('input', function () {
-      exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '先等当前锁定 IP 读出来再判。';
+      exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '先等固定 IP 读出来再判断。';
     });
     function checkOneIp(ep, site) {
       var m = ep.match(/^\[(.+)\]:(\d+)$/) || ep.match(/^(.+):(\d+)$/);
@@ -46526,16 +46526,16 @@
         if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
         return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; });
       }).then(function (d) {
-        aiNote.textContent = '已设为锁定 IP：' + ep + (d.verified ? '（服务端复核探针已验通）' : '（服务端复核探针未过，降级暂定·未验通）') + '。' + gate.label + '。更新订阅后刷 IP 检测站核对出口就是它本身且多次不变。';
+        aiNote.textContent = '已设为固定 IP：' + ep + (d.verified ? '（服务端复核探针已验通）' : '（服务端复核探针未过，降级暂定·未验通）') + '。' + gate.label + '。更新订阅后刷 IP 检测站，看出口是不是它自己，多次不变才算数。';
         if (global.__pxsRefreshPin) global.__pxsRefreshPin(currentPoolRaw);
       }).catch(function (e) {
-        aiNote.textContent = '设锁定失败（' + e.message + '），未改动锁定记录。';
+        aiNote.textContent = '没设上（' + e.message + '），未改动锁定记录。';
       }).finally(function () { btn.disabled = !canPin(ep, userObserved).allowed; });
     }
     var aiChecking = false;
     function sitesTextOf(row) {
       return row.sites.map(function (x) {
-        return x.name + (x.ok ? ' \u2713' + x.ms + 'ms' + (x.tier === '全转发档' ? '(全转发档)' : (x.san === true ? '(SAN)' : (x.san === false ? '(仅握手)' : '')))
+        return x.name + (x.ok ? ' \u2713' + x.ms + 'ms' + (x.tier === '证书对得上' ? '(证书对得上)' : (x.san === true ? '(证书对得上)' : (x.san === false ? '(只连上门)' : '')))
           : ' \u2717' + (x.note || ''));
       }).join(' · ');
     }
@@ -46555,7 +46555,7 @@
       aiBox.innerHTML = '';
       if (!rows.length) { aiCacheNote.textContent = ''; return; }
       var staleCount = rows.filter(function (r) { return aiCacheStale(r, now); }).length;
-      aiCacheNote.textContent = '已恢复上次逐IP检测结果 ' + rows.length + ' 颗（本浏览器缓存，刷新不丢）' +
+      aiCacheNote.textContent = '已恢复上次检测结果 ' + rows.length + ' 颗（刷新不丢）' +
         (staleCount ? '，其中 ' + staleCount + ' 颗结果已旧（>1小时），重测为准' : '') + '。';
       rows.forEach(function (r) {
         var gate = canPin(r.endpoint), v = aiVerdict(r), tier = summarizeTier(r);
@@ -46563,13 +46563,13 @@
         if (v.full && gate.allowed && !aiCacheStale(r, now)) line.className = 'main';
         var head = el('div'); head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
         head.appendChild(el('span', '', r.endpoint));
-        head.appendChild(el('span', 'pxs-note', v.label + (tier === '全转发档' ? ' · 全转发档' : '')));
+        head.appendChild(el('span', 'pxs-note', v.label + (tier === '证书对得上' ? ' · 证书对得上' : '')));
         var detail = el('span', 'pxs-note', gate.label + ' · ' + r.asnLabel + ' · ' + sitesTextOf(r) +
           (v.warning ? ' · ' + v.warning : '') + ' · ' + aiCacheLabel(r, now));
         var pinBtn = el('button', 'pxs-btn pxs-btn-ghost',
-          !gate.allowed ? '淘汰·不可设锁定'
-            : (v.full ? '设为锁定 IP（全通）'
-              : (v.allOk ? '设为锁定 IP（握手5/5·非全通）' : '设为锁定 IP')));
+          !gate.allowed ? '淘汰·不能设固定 IP'
+            : (v.full ? '设为固定 IP（五站真全通）'
+              : (v.allOk ? '设为固定 IP（只连上门·不算全通）' : '设为固定 IP')));
         pinBtn.type = 'button'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
         pinBtn.disabled = !gate.allowed;
         pinBtn.onclick = function () {
@@ -46581,9 +46581,9 @@
     }
     aiBtn.onclick = function () {
       var endpoints = parsePoolList(currentPoolRaw);
-      if (!endpoints.length) { aiNote.textContent = '池里还没有IP：先筛选写回或手动填列表保存后再测。'; return; }
+      if (!endpoints.length) { aiNote.textContent = '池子里还没有 IP：先筛选保存，或手动填好保存后再测。'; return; }
       aiChecking = true; aiBtn.disabled = true; aiBox.innerHTML = ''; aiCacheNote.textContent = '';
-      aiNote.textContent = '补住宅 ASN 标注中（映射缺失查公共目录）…';
+      aiNote.textContent = '正在补住宅标签…';
       var poolIps = endpoints.map(function (k) {
         var e = parseEndpointKey(k); return e ? e.ip : null;
       }).filter(Boolean);
@@ -46600,9 +46600,9 @@
         var score = el('span', 'pxs-note', gate.allowed ? '待测…' : '淘汰'); head.appendChild(score);
         var detail = el('span', 'pxs-note', gate.label + ' · ' + asnLabel);
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '180px';
-        exitIn.placeholder = '出口实测值（可选）';
+        exitIn.placeholder = '实测出口（可选）';
         exitIn.title = '填 IP 检测站看到的出口 IP，当场判单一出口/IPv6出口/NAT池跳变；不合格禁设锁定';
-        var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为锁定 IP'); pinBtn.type = 'button';
+        var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为固定 IP'); pinBtn.type = 'button';
         pinBtn.style.display = 'none'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
         line.appendChild(head); line.appendChild(detail); line.appendChild(exitIn); line.appendChild(pinBtn);
         aiBox.appendChild(line);
@@ -46616,9 +46616,9 @@
           if (pinBtn.style.display !== 'none') {
             pinBtn.disabled = !g.allowed;
             pinBtn.textContent = g.allowed
-              ? (rowEls[ep].full ? '设为锁定 IP（全通）'
-                : (rowEls[ep].handshakeFull ? '设为锁定 IP（握手5/5·非全通）' : '设为锁定 IP'))
-              : '淘汰·不可设锁定';
+              ? (rowEls[ep].full ? '设为固定 IP（五站真全通）'
+                : (rowEls[ep].handshakeFull ? '设为固定 IP（只连上门·不算全通）' : '设为固定 IP'))
+              : '淘汰·不能设固定 IP';
           }
         });
       });
@@ -46640,9 +46640,9 @@
             ui.detail.textContent += ' · ' + v.warning;
           ui.pinBtn.style.display = '';
           ui.pinBtn.disabled = !ui.gate.allowed;
-          ui.pinBtn.textContent = !ui.gate.allowed ? '淘汰·不可设锁定'
-            : (ui.full ? '设为锁定 IP（全通）'
-              : (ui.handshakeFull ? '设为锁定 IP（握手5/5·非全通）' : '设为锁定 IP'));
+          ui.pinBtn.textContent = !ui.gate.allowed ? '淘汰·不能设固定 IP'
+            : (ui.full ? '设为固定 IP（五站真全通）'
+              : (ui.handshakeFull ? '设为固定 IP（只连上门·不算全通）' : '设为固定 IP'));
           ui.pinBtn.onclick = function () {
             setPin(r.endpoint, ui.full, ui.pinBtn, ui.exitIn.value || undefined);
           };
@@ -46651,7 +46651,7 @@
           var ui = rowEls[ep];
           ui.pinBtn.style.display = '';
           ui.pinBtn.disabled = !ui.gate.allowed;
-          ui.pinBtn.textContent = ui.gate.allowed ? '设为锁定 IP（未测x/5）' : '淘汰·不可设锁定';
+          ui.pinBtn.textContent = ui.gate.allowed ? '设为固定 IP（还没测 AI）' : '淘汰·不能设固定 IP';
           ui.pinBtn.onclick = function () { setPin(ep, false, ui.pinBtn, ui.exitIn.value || undefined); };
         });
         /* 排序：单一出口 > 未实测 > 淘汰，同档按 SAN 匹配站数再比 ok 数
@@ -46668,33 +46668,33 @@
           return compareAiRows(ra, rb);
         });
         order.forEach(function (ep) { aiBox.appendChild(rowEls[ep].line); });
-        var fullFwd = rows.filter(function (r) { return summarizeTier(r) === '全转发档' && rowEls[r.endpoint].gate.allowed; });
+        var fullFwd = rows.filter(function (r) { return summarizeTier(r) === '证书对得上' && rowEls[r.endpoint].gate.allowed; });
         aiNote.textContent = (skipped.length
-            ? '单一出口不合格先淘汰 ' + skipped.length + ' 个（跳过x/5、不可设锁定）：' + skipped.join('、') + '。' : '') +
+            ? '出口不合格先淘汰 ' + skipped.length + ' 个（不测 AI，也不能设固定 IP）：' + skipped.join('、') + '。' : '') +
           (full.length
-            ? '真全通（5/5 且 SAN 全匹配）' + full.length + ' 个：' + full.map(function (r) { return r.endpoint; }).join('、') +
-              (fullFwd.length ? '；其中全转发档 ' + fullFwd.length + ' 个（Google SNI+SAN匹配，SAN不验证书链）。' : '。') +
-              '单一出口优先排序；点「设为锁定 IP（全通）」后刷 IP 检测站核对出口=它本身且多次不变。'
-            : (toTest.length ? '没有真全通的 IP（全通须 5/5 且 SAN 全匹配，仅握手不算）。换一批筛选再测，或选 SAN 匹配站数最高的先顶着（淘汰的不可选）。'
-              : '池里全是单一出口不合格，已淘汰。先筛选换一批单一出口合格/未实测的写回。')) +
+            ? '五站真全通' + full.length + ' 个：' + full.map(function (r) { return r.endpoint; }).join('、') +
+              (fullFwd.length ? '；其中证书对得上的 ' + fullFwd.length + ' 个。' : '。') +
+              '出口稳的排前面；设成固定 IP 后刷 IP 检测站，看出口是不是它自己、多次不变。'
+            : (toTest.length ? '没有五站真全通的 IP（只连上门不算）。换一批再测，或选证书对得上站数最多的先顶着（淘汰的不能选）。'
+              : '池子里全是出口不合格的，已淘汰。先筛选换一批出口稳的保存进来。')) +
           (handshakeFull.length
-            ? '握手5/5·非全通 ' + handshakeFull.length + ' 个：' +
+            ? '五站只连上门·不算全通 ' + handshakeFull.length + ' 个：' +
               handshakeFull.map(function (r) { return r.endpoint; }).join('、') +
-              '——Gemini/Google 仅握手时握手通≠能用，地区可能被拒，不作全通推荐。' : '');
+              '——Gemini/Google 只连上门时可能报地区不能用，不推荐当固定 IP。' : '');
       }
       if (!toTest.length) { finishRows([]); aiChecking = false; aiBtn.disabled = false; return; }
-      aiNote.textContent = '串行检测中 0/' + (toTest.length * AI_TARGETS.length) + '（单IP单目标限速，耐心等）' +
+      aiNote.textContent = '串行检测中 0/' + (toTest.length * AI_TARGETS.length) + '（测得慢，耐心等）' +
         (skipped.length ? '；淘汰跳过 ' + skipped.length + ' 个' : '') + '…';
       checkPoolIps(toTest, checkOneIp, function (done, total, row) {
-        aiNote.textContent = '串行检测中 ' + done + '/' + total + '…';
+        aiNote.textContent = '一个一个测，进度 ' + done + '/' + total + '…';
         var ui = rowEls[row.endpoint];
         var tier = summarizeTier(row);
         var verdict = aiVerdict(row);
         ui.score.textContent = row.sites.length >= AI_TARGETS.length
-          ? verdict.label + (tier === '全转发档' ? ' · 全转发档' : '')
+          ? verdict.label + (tier === '证书对得上' ? ' · 证书对得上' : '')
           : row.okCount + '/' + AI_TARGETS.length + (tier ? ' · ' + tier : '');
         ui.sitesText = row.sites.map(function (x) {
-          return x.name + (x.ok ? ' ✓' + x.ms + 'ms' + (x.tier === '全转发档' ? '(全转发档)' : (x.san === true ? '(SAN)' : (x.san === false ? '(仅握手)' : '')))
+          return x.name + (x.ok ? ' ✓' + x.ms + 'ms' + (x.tier === '证书对得上' ? '(证书对得上)' : (x.san === true ? '(证书对得上)' : (x.san === false ? '(只连上门)' : '')))
             : ' ✗' + (x.note || ''));
         }).join(' · ');
         ui.warning = verdict.warning;
@@ -46715,7 +46715,7 @@
           var st = readSwitchState(cfg);
           pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep;
           pin.disabled = false; daily.disabled = false; alertKeep.disabled = false;
-          note.textContent = '开关保存后最长约 60 秒生效（Worker 缓存刷新），不用更新订阅。';
+          note.textContent = '开关保存后最长约 60 秒生效，不用更新订阅。';
           return cfg;
         });
     }
@@ -46730,7 +46730,7 @@
           return r.json().then(function (d) { return { ok: r.ok, d: d }; });
         })
         .then(function (out) {
-          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败（KV 异常），不代表未锁定')); poolBox.innerHTML = ''; return; }
+          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败，不代表没设固定 IP，刷新再看')); poolBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
           currentPinKey2 = st ? st.pin : null;
           if (exitInput.value) exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '';
@@ -46738,24 +46738,24 @@
            * 映射缺失先标未知，查目录补标回来再重渲染同一份状态。 */
           function renderPinPool(asnMap) {
             pinMain.innerHTML = '';
-            pinMain.appendChild(el('b', '', st ? st.pin : '无记录（还没流量走过或未落盘）'));
+            pinMain.appendChild(el('b', '', st ? st.pin : '还没记录（还没用过，或还没保存好）'));
             if (st) {
               var pinGate = canPin(st.pin);
-              pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '探针已验通' : '暂定·未验通') + ' · ' + (st.pending ? '待落盘' : '已落盘') +
-                ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗单一出口合格的设为锁定') +
+              pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验通' : '先用着·还没验通') + ' · ' + (st.pending ? '还没保存好' : '已保存') +
+                ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗出口稳的设为固定 IP') +
                 ' · ' + asnLabelForEndpoint(st.pin, asnMap).label));
             }
             poolBox.innerHTML = '';
             var aiCache = loadAiCache(), cacheNow = Date.now();
             buildPoolView(cfgValue, st, asnMap).forEach(function (r) {
-              var isCurrent = r.role.indexOf('当前锁定') === 0;
+              var isCurrent = r.role.indexOf('现在用的固定 IP') === 0;
               var line = el('div', isCurrent ? 'main' : '');
               line.style.flexWrap = 'wrap'; line.style.alignItems = 'center';
               line.appendChild(el('span', '', r.endpoint));
               var cached = aiCache[r.endpoint];
               var cacheText = cached
                 ? ' · ' + aiVerdict({ sites: cached.sites }).label + ' · ' + aiCacheLabel(cached, cacheNow) : '';
-              line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 曾被替换下' : '') + cacheText));
+              line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 以前被换下过' : '') + cacheText));
               /* 备选每行直接设锁定：点一颗换一颗，不用先全池检测；
                * setpin 服务端复核探针，不过降级暂定·未验通（回报明说） */
               var bs = pinButtonState(r.endpoint, isCurrent);
@@ -46763,7 +46763,7 @@
               rowPinBtn.type = 'button'; rowPinBtn.disabled = bs.disabled;
               rowPinBtn.style.padding = '6px 14px'; rowPinBtn.style.flex = 'none';
               rowPinBtn.title = bs.disabled ? bs.label
-                : '直接设为锁定 IP，不用先跑全池检测；服务端复核探针，不过降级暂定·未验通';
+                : '直接设成固定 IP，不用先全测一遍；设的时候会试连一次，没验通就先用着';
               rowPinBtn.onclick = function () { setPin(r.endpoint, false, rowPinBtn); };
               line.appendChild(rowPinBtn);
               poolBox.appendChild(line);
@@ -46779,11 +46779,11 @@
           if (missingAsnIps(poolIps, asnMap0).length)
             ensureAsnForIps(poolIps).then(renderPinPool).catch(function () { });
         })
-        .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '接口不可用（Worker 未更新）')); });
+        .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '这个功能还用不了（Worker 还没更新）')); });
     }
     global.__pxsRefreshPin = loadPin;
     load().then(function (cfg) { loadPin(cfg && cfg.反代 ? cfg.反代.PROXYIP : ''); }).catch(function (e) {
-      note.textContent = '开关状态读取失败（' + e.message + '），未改动配置，刷新面板重试。';
+      note.textContent = '开关没读出来（' + e.message + '），配置没改，刷新面板重试。';
     });
     function save(changed) {
       if (saving) return;
@@ -46805,16 +46805,16 @@
           var st = readSwitchState(cfg);
           if (st.pin !== wantPin || st.daily !== wantDaily || st.alertKeep !== wantAlertKeep) throw new Error('回读不一致');
           syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep);
-          note.textContent = '已保存：锁定 IP 自动替换' + (wantPin ? '开' : '关') +
-            '、日常先走锁定 IP' + (wantDaily ? '开' : '关') +
-            '、告警不驱逐锁定 IP' + (wantAlertKeep ? '开' : '关（定版）') +
+          note.textContent = '已保存：坏了自动换备份' + (wantPin ? '开' : '关') +
+            '、日常先走固定出口' + (wantDaily ? '开' : '关') +
+            '、单个网站拒绝不换固定 IP' + (wantAlertKeep ? '开' : '关（定版）') +
             '，最长约 60 秒生效，不用更新订阅。';
         })
         .catch(function (e) {
-          note.textContent = '开关保存失败（' + e.message + '），正在恢复显示为线上实际值…';
+          note.textContent = '开关没保存上（' + e.message + '），正在恢复成线上实际的样子…';
           return load().catch(function () {
             changed.checked = !changed.checked;
-            note.textContent = '开关保存失败且回读失败，已恢复开关，未确认改动线上配置。';
+            note.textContent = '开关没保存上，已恢复原样，线上配置没确认改动。';
           });
         })
         .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; });
