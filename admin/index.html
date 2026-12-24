@@ -45124,7 +45124,8 @@
  * 落地出口自检手动单次调 /admin/landingcheck，凭据不回显。
  * 住宅 ASN 标注（参考不淘汰）：目录 meta.asn 对照美国住宅运营商名单
  * （NanoIP 数据集 CC BY 4.0 快照 2026-12-16，剔 7 条误收实嵌 295），
- * 同一单一出口档内住宅优先排序、取样先保住宅候选；名单可能漏/误，
+ * 同一单一出口档内住宅优先排序；筛选分两轮：先只验家宽，能用满 8 颗
+ * 就停、不验其他，不满 8 颗才分批验其他补满（用户定版 2026-12-24）；名单可能漏/误，
  * 不在名单不淘汰，无 ASN 标未知不编造。标注全面板统一：筛选行、当前
  * 锁定、备选池备份行、逐IP全通检测行都带；ASN 随筛选候选存本浏览器
  * localStorage 映射（pxsAsnMap，注明来源）；逐IP检测结果按端点缓存
@@ -45626,6 +45627,52 @@
     }
     return out;
   }
+  /* 两轮分类筛选（用户定版 2026-12-24）：先只验家宽，家宽能用满 8 颗就停、
+   * 不验其他；不满 8 颗才分批验其他补满，补满就停。能用 = 验证通过且
+   * 出口不淘汰（出口就是它自己/出口还没测都算，淘汰不算）。已知不合格
+   * 先淘汰不送验。家宽全验不被 cap 挤掉，家宽数超 cap 才取样 cap；
+   * 两轮看过的总数不超过 cap。住宅只是先筛的顺序，不推翻单一出口第一：
+   * 排序仍是出口档 > 住宅 > 延迟，住宅参考不淘汰。 */
+  function isResidentialCandidate(c) {
+    return asnTier(c) === 0;
+  }
+  function countUsable(results) {
+    return (results || []).filter(function (r) {
+      return r && r.ok && r.exitQualified !== false; }).length;
+  }
+  function screenItem(c) {
+    var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn,
+      asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通' });
+    return { cand: c, dq: r.exitQualified === false ? r : null };
+  }
+  function planScreenRounds(cands, cap) {
+    var limit = Math.max(1, cap || MAX_APPLY);
+    var res = [], other = [];
+    (cands || []).forEach(function (c) {
+      (isResidentialCandidate(c) ? res : other).push(c); });
+    return { cap: limit, residentialTotal: res.length, othersTotal: other.length,
+      residential: pickDiverse(res, limit).map(screenItem),
+      others: pickDiverse(other, limit).map(screenItem) };
+  }
+  /* 下一批验其他多少颗：能用已满 8 / 没候选 / 到 cap 上限都不再验；
+   * 差得越多批越大（8-16 颗），批内仍是并发 8。 */
+  function nextOtherBatchSize(usable, othersRemaining, budgetRemaining) {
+    var need = MAX_APPLY - usable;
+    if (need <= 0 || othersRemaining <= 0 || budgetRemaining <= 0) return 0;
+    return Math.min(othersRemaining, budgetRemaining,
+      Math.max(8, Math.min(16, need * 2)));
+  }
+  /* 目录直选兜底没法知道能用数：家宽能选的（没被淘汰的）满 8 颗只放家宽；
+   * 不满就家宽排前、其他补进列表到 cap。返回要展示的 item 列表。 */
+  function directScreenItems(plan) {
+    var res = (plan && plan.residential) || [];
+    var selectable = res.filter(function (x) { return !x.dq; }).length;
+    if (selectable >= MAX_APPLY)
+      return { items: res, residentialOnly: true, residentialSelectable: selectable };
+    var room = Math.max(0, ((plan && plan.cap) || MAX_APPLY) - res.length);
+    return { items: res.concat(((plan && plan.others) || []).slice(0, room)),
+      residentialOnly: false, residentialSelectable: selectable };
+  }
   /* 池标识归一：与 Worker 反代池标识同一规则，面板据此匹配当前池钉住 */
   function normalizePoolId(raw) {
     var seg = String(raw || '').replace(/#[^,]*/g, '').split(/[,\n\r\t ]+/).map(function (x) { return x.trim().toLowerCase().split('#')[0].replace(/\.$/, ''); }).filter(Boolean);
@@ -46038,7 +46085,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -46255,7 +46302,7 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。筛选不经过你的 Worker。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
+      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。筛选分两轮：先只验家宽，家宽能用的满 8 颗就停、不验其他；不满 8 颗才接着验其他补满，补满就停。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。筛选不经过你的 Worker。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
     var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
@@ -46388,24 +46435,20 @@
         .then(function (data) {
           var cands = filterCandidates(data, country.value.trim().toUpperCase());
           if (!cands.length) { status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
-          cands = pickDiverse(cands, cap);
-          /* 第一标准先判单一出口：已知不合格（真机样本）与 IPv6 候选先淘汰，
-           * 不再送外部 API 测连通/速度；其余才进验证层。淘汰行仍展示标注，
-           * 可填出口实测值复判（形态变了以新实测为准）。 */
-          var preDq = [], toVerify = [];
-          cands.forEach(function (c) {
-            var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通' });
-            if (r.exitQualified === false) preDq.push(r); else toVerify.push(c);
-          });
-          cands = toVerify;
-          if (!cands.length) {
-            sorted = sortResults(preDq);
-            status.textContent = '候选 ' + preDq.length + ' 个出口全不合格，已淘汰。换个地区再试，或填实测出口重新判断。';
+          var plan = planScreenRounds(cands, cap);
+          var resItems = plan.residential, otherItems = plan.others;
+          var probeItem = resItems.filter(function (x) { return !x.dq; })[0] ||
+            otherItems.filter(function (x) { return !x.dq; })[0] || null;
+          if (!probeItem) {
+            sorted = sortResults(resItems.concat(otherItems).slice(0, cap)
+              .map(function (x) { return x.dq; }).filter(Boolean));
+            status.textContent = '候选 ' + sorted.length + ' 个出口全不合格，已淘汰。换个地区再试，或填实测出口重新判断。';
             renderList(false); return null;
           }
           /* 验证层顺序：自定义 API（填了优先）→ 内置 API → 目录直选。
            * 每层先探一条：故障/格式不识别/连不上切下一层并明说；
-           * 探出不可用是接口正常工作，整批走该层。 */
+           * 探出不可用是接口正常工作。层只选一次，两轮共用，不重新探，
+           * 家宽少也不会误判层故障。探的那条算进它所在的那一轮。 */
           var customTemplate = customApi.value.trim();
           var layers = [];
           if (customTemplate) layers.push({ name: '自定义检测 API',
@@ -46413,32 +46456,99 @@
           layers.push({ name: '内置检测 API', fn: checkOne });
           var layerNotes = [];
           function directSelect(reason) {
-            sorted = sortResults(cands.map(function (c) {
-              return annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn, asnOrg: c.asnOrg, ok: true, ms: null, note: '目录直选' });
-            }).concat(preDq));
+            var picked = directScreenItems(plan);
+            sorted = sortResults(picked.items.map(function (x) {
+              return x.dq || annotateExit({ ip: x.cand.ip, port: 443, city: x.cand.city,
+                asn: x.cand.asn, asnOrg: x.cand.asnOrg, ok: true, ms: null, note: '目录直选' });
+            }));
             var dq = sorted.filter(function (r) { return r.exitQualified === false; }).length;
             rememberAsn(sorted, '目录');
-            status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，未实时验证、出口多为未实测' +
-              (dq ? '，已知不合格淘汰 ' + dq + ' 个（禁勾选）' : '') +
-              '。选好保存后，更新订阅自己验出口。';
+            var screenNote = picked.residentialOnly
+              ? '先只放家宽 ' + resItems.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗，满 8 颗没再放其他）。'
+              : '家宽能选的只有 ' + picked.residentialSelectable + ' 颗不满 8 颗，家宽排前、其他补进来，一共 ' + sorted.length + ' 颗。';
+            status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
+              (dq ? '已知不合格淘汰 ' + dq + ' 个（禁勾选）。' : '') +
+              '选好保存后，更新订阅自己验出口。';
             renderList(true); return null;
+          }
+          function verifyItems(items, layer, probeResult, progressLabel) {
+            var todo = items.filter(function (x) { return !x.dq && x !== probeItem; })
+              .map(function (x) { return x.cand; });
+            var base = probeResult && items.indexOf(probeItem) !== -1 ? [probeResult] : [];
+            if (!todo.length)
+              return Promise.resolve({ results: base, cancelled: !!(ctrl.signal.aborted) });
+            return verifyAll(todo, layer.fn, function (done, total) {
+              status.textContent = progressLabel + '验证进度 ' + (done + base.length) + '/' + (total + base.length) + '…';
+            }, ctrl.signal).then(function (out) {
+              return { results: base.concat(out.results), cancelled: out.cancelled };
+            });
+          }
+          /* 两轮分类筛选（用户定版）：第一轮只验家宽，能用满 8 颗停；
+           * 不满才分批验其他补满，补满/候选验完/到 cap 上限就停。 */
+          function runRounds(layer, probeResult) {
+            var shownDq = resItems.map(function (x) { return x.dq; }).filter(Boolean);
+            return verifyItems(resItems, layer, probeResult,
+              resItems.length ? '第一轮验家宽，' : '没有家宽，')
+            .then(function (first) {
+              if (first.cancelled) return { cancelled: true };
+              var results = first.results.slice();
+              var resUsable = countUsable(results);
+              var otherSeen = 0, idx = 0;
+              function finish(note) {
+                return { results: results, preDq: shownDq, screenNote: note };
+              }
+              if (resUsable >= MAX_APPLY)
+                return finish('先筛家宽 ' + resItems.length + ' 颗，能用 ' + resUsable + ' 颗，满 8 颗，没再筛其他。');
+              function nextBatch() {
+                if (ctrl.signal.aborted) return { cancelled: true };
+                var usable = countUsable(results);
+                var budget = cap - resItems.length - otherSeen;
+                var size = nextOtherBatchSize(usable, otherItems.length - idx, budget);
+                if (!size) {
+                  var head = resItems.length
+                    ? '先筛家宽 ' + resItems.length + ' 颗，能用 ' + resUsable + ' 颗不满 8 颗，'
+                    : '目录里没有家宽，';
+                  var why;
+                  if (usable >= MAX_APPLY)
+                    why = '接着筛了其他 ' + otherSeen + ' 颗，能用补满 8 颗（共能用 ' + usable + ' 颗）。';
+                  else if (idx >= otherItems.length)
+                    why = '接着筛了其他 ' + otherSeen + ' 颗，其他都筛完了，能用还是只有 ' + usable + ' 颗，没补满。';
+                  else if (otherSeen)
+                    why = '接着筛了其他 ' + otherSeen + ' 颗，筛到上限 ' + cap + ' 颗就停了，能用 ' + usable + ' 颗，没补满，可以把上限调大再筛。';
+                  else
+                    why = '已经到上限 ' + cap + ' 颗，没法再筛其他补满，能用 ' + usable + ' 颗，可以把上限调大再筛。';
+                  return finish(head + why);
+                }
+                var batch = otherItems.slice(idx, idx + size);
+                idx += batch.length; otherSeen += batch.length;
+                batch.forEach(function (x) { if (x.dq) shownDq.push(x.dq); });
+                status.textContent = resItems.length
+                  ? '家宽能用 ' + resUsable + ' 颗不满 8 颗，第二轮筛其他补满，已看 ' + otherSeen + ' 颗…'
+                  : '没有家宽，筛其他，已看 ' + otherSeen + ' 颗…';
+                return verifyItems(batch, layer, probeResult, '第二轮筛其他，')
+                  .then(function (out) {
+                    if (out.cancelled) return { cancelled: true };
+                    results = results.concat(out.results);
+                    return nextBatch();
+                  });
+              }
+              return nextBatch();
+            });
           }
           function tryLayer(i) {
             if (i >= layers.length)
               return directSelect(layerNotes.join('；') + '。');
             var layer = layers[i];
-            status.textContent = '候选 ' + cands.length + ' 个，先探' + layer.name + '…';
-            return layer.fn(cands[0], ctrl.signal).then(function (probe) {
+            status.textContent = '候选 ' + (plan.residentialTotal + plan.othersTotal) +
+              ' 个（家宽 ' + plan.residentialTotal + ' 颗），先探' + layer.name + '…';
+            return layer.fn(probeItem.cand, ctrl.signal).then(function (probe) {
               if (isLayerFault(probe)) {
                 layerNotes.push(layer.name + (probe.unrecognized ? '格式不识别' : '后端故障'));
                 return tryLayer(i + 1);
               }
-              status.textContent = layer.name + '验证中（并发 ' + MAX_CONCURRENT + '）…';
-              return verifyAll(cands.slice(1), layer.fn, function (done, total) {
-                status.textContent = layer.name + '验证进度 ' + (done + 1) + '/' + (total + 1);
-              }, ctrl.signal).then(function (out) {
-                out.results.unshift(probe);
-                out.preDq = preDq;
+              status.textContent = layer.name + (resItems.length ? '第一轮验家宽…' : '没有家宽，筛其他…');
+              return runRounds(layer, probe).then(function (out) {
+                if (out.cancelled) return out;
                 var faults = countBackendFaults(out.results);
                 if (faults) out.faultNote = layer.name + '后续批次后端故障 ' + faults + '/' + out.results.length + ' 条（先试的那条是好的），坏的已按不可用算。';
                 if (layerNotes.length) out.layerNote = layerNotes.join('；') + '，已切' + layer.name + '。';
@@ -46461,9 +46571,9 @@
           var singleCount = sorted.filter(function (r) { return r.ok && r.exitQualified === true; }).length;
           var dqCount = sorted.filter(function (r) { return r.ok && r.exitQualified === false; }).length;
           var unCount = okCount - singleCount - dqCount;
-          if (!okCount) { status.textContent = (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。'; return; }
-          if (singleCount + unCount === 0) { status.textContent = '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
-          status.textContent = (out.layerNote || '') + (out.faultNote || '') + '可用 ' + okCount + '/' + sorted.length +
+          if (!okCount) { status.textContent = (out.screenNote || '') + (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。'; return; }
+          if (singleCount + unCount === 0) { status.textContent = (out.screenNote || '') + '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
+          status.textContent = (out.layerNote || '') + (out.faultNote || '') + (out.screenNote || '') + '可用 ' + okCount + '/' + sorted.length +
             '：出口稳的 ' + singleCount + '、还没测出口的 ' + unCount + '、淘汰 ' + dqCount +
             '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && r.asnKind === 'residential'; }).length +
             ' 个是住宅宽带（名单只作参考）。出口稳的排前面，住宅的再往前。选好点保存，淘汰的不能选。';
