@@ -45128,7 +45128,9 @@
  * 不在名单不淘汰，无 ASN 标未知不编造。标注全面板统一：筛选行、当前
  * 锁定、备选池备份行、逐IP全通检测行都带；ASN 随筛选候选存本浏览器
  * localStorage 映射（pxsAsnMap，注明来源）；逐IP检测结果按端点缓存
- * localStorage（pxsAiCheckCache，带检测时间戳，>1 小时标旧，刷新不丢）。池里已有 IP 缺映射时查
+ * localStorage（pxsAiCheckCache，带检测时间戳，>1 小时标旧，刷新不丢）。
+ * 出口核实旁有快捷方式（常用 AI + IP 检测站官方域名，新标签页，
+ * 点开走当前节点出口，设锁定后一键验出口与 AI 能不能用）。池里已有 IP 缺映射时查
  * 公共目录 meta 补标（24 小时内查过不重复拉目录），查不到标未知。 */
 (function (global) {
   'use strict';
@@ -45707,6 +45709,19 @@
     { name: 'Google', host: 'www.google.com' },
     { name: 'X', host: 'x.com' }
   ];
+  /* 快捷方式：常用 AI + IP 检测站，官方域名 https，新标签页打开。
+   * 点开走当前节点出口（锁定/备份/直连兜底以实际路由为准），
+   * 设锁定后一键验出口是不是锁定 IP 本身、AI 能不能用。 */
+  var QUICK_LINKS = [
+    { name: 'ChatGPT', url: 'https://chatgpt.com/', group: 'AI' },
+    { name: 'Claude', url: 'https://claude.ai/', group: 'AI' },
+    { name: 'Gemini', url: 'https://gemini.google.com/', group: 'AI' },
+    { name: 'Google', url: 'https://www.google.com/', group: 'AI' },
+    { name: 'X', url: 'https://x.com/', group: 'AI' },
+    { name: 'IP.SB', url: 'https://ip.sb/', group: 'IP检测' },
+    { name: 'IPPure', url: 'https://ippure.com/', group: 'IP检测' },
+    { name: 'Whoer', url: 'https://whoer.net/', group: 'IP检测' }
+  ];
   function checkPoolIps(endpoints, fetchFn, onProgress, asnMap) {
     var rows = [], total = endpoints.length * AI_TARGETS.length, done = 0;
     var chain = Promise.resolve();
@@ -45943,7 +45958,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -46447,6 +46462,17 @@
     var landingBtn = el('button', 'pxs-btn pxs-btn-ghost', '落地出口自检'); landingBtn.type = 'button';
     var landingNote = el('span', 'pxs-note', '手动单次：经当前配置的落地（SOCKS5/HTTP/HTTPS/TURN/SSTP）查出口IP/国家，凭据不回显。节点链式代理/路径临时落地测不了；未配置落地会明说，不拿直连出口冒充。');
     landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); wrap.appendChild(landingRow);
+    var quickRow = el('div', 'pxs-row'); quickRow.style.marginTop = '10px';
+    quickRow.appendChild(el('span', 'pxs-note',
+      '快捷验证（点开新标签页，走当前节点出口；设锁定后一键验出口是不是锁定 IP 本身、AI 能不能用）：'));
+    QUICK_LINKS.forEach(function (q) {
+      var a = el('a', 'pxs-btn pxs-btn-ghost', q.name);
+      a.href = q.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.style.padding = '6px 14px'; a.style.textDecoration = 'none';
+      a.title = q.group + '：' + q.url + '（新标签页，走当前节点出口）';
+      quickRow.appendChild(a);
+    });
+    wrap.appendChild(quickRow);
     landingBtn.onclick = function () {
       landingBtn.disabled = true;
       landingNote.textContent = '经落地查询出口中（手动单次）…';
