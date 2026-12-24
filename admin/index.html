@@ -45132,11 +45132,30 @@
  * localStorage（pxsAiCheckCache，带检测时间戳，>1 小时标旧，刷新不丢）。
  * 出口核实旁有快捷方式（常用 AI + IP 检测站官方域名，新标签页，
  * 点开走当前节点出口，设锁定后一键验出口与 AI 能不能用）。池里已有 IP 缺映射时查
- * 公共目录 meta 补标（24 小时内查过不重复拉目录），查不到标未知。 */
+ * 公共目录 meta 补标（24 小时内查过不重复拉目录），查不到标未知。
+ * 多源聚合（2026-12-24 学 cf-node-launcher 筛选流水线，用户拍板）：
+ * 目录 all.json 之外再拉 US DNS 池（DoH）、GitHub US 列表、BestProxy
+ * 三份公开名单（2026-12-24 实测三源 CORS 均为 *，浏览器可直拉），
+ * 去重合并，多源重叠（≥2 源都有）排最前先验；BestProxy 是全球名单
+ * 只作重叠标注不新增候选，US 两源可新增。出口预筛：真全通两档只让
+ * 目录实测字段证明的 US 单一出口（meta.country=US 且 meta.clientIp
+ * =候选本身、IPv4）进五站验真队列，出口会变/没数据的先淘汰不送验，
+ * 省 Worker 拨号。浏览器设不了 SNI/Host，做不了 trace 实测出口，
+ * 不假装：出口证据用目录实测字段+现有检测接口，界面明说。 */
 (function (global) {
   'use strict';
   var DIRECTORY_URL = 'https://zip.cm.edu.kg.cmliussss.net/all.json';
   var CHECK_URL = 'https://api.090227.xyz/check';
+  /* 多源聚合的另外三份公开名单（US 专用两份可新增候选；BestProxy 全球
+   * 名单只标重叠不新增，免得非美候选混进美国筛选）。 */
+  var EXTRA_SOURCES = [
+    { key: 'us-dns', label: 'US DNS池', kind: 'doh', addsNew: true,
+      url: 'https://cloudflare-dns.com/dns-query?name=ProxyIP.US.CMLiussss.net&type=A' },
+    { key: 'github-us', label: 'GitHub US列表', kind: 'text', addsNew: true,
+      url: 'https://raw.githubusercontent.com/lioil522/CF-Workers-ip/main/us-proxyip.txt' },
+    { key: 'bestproxy', label: 'BestProxy', kind: 'text', addsNew: false,
+      url: 'https://raw.githubusercontent.com/ymyuuu/IPDB/main/BestProxy/proxy.txt' }
+  ];
   var MAX_CONCURRENT = 8, MAX_APPLY = 8, CHECK_TIMEOUT_MS = 15000;
 
   /* ---------- 纯逻辑（可单测） ---------- */
@@ -45395,9 +45414,90 @@
       seen[seenKey] = 1;
       out.push(annotateAsn({ ip: r.ip, port: 443, country: meta.country || '',
         city: meta.city || '', asn: meta.asn == null ? '' : meta.asn,
-        asnOrg: meta.asOrganization || '' }));
+        asnOrg: meta.asOrganization || '', sources: ['目录'],
+        dirClientIp: (typeof meta.clientIp === 'string' && validIp(meta.clientIp.trim()))
+          ? meta.clientIp.trim().toLowerCase() : '',
+        dirColo: (meta.colo && typeof meta.colo.iata === 'string')
+          ? meta.colo.iata.slice(0, 8) : '' }));
     }
     return out;
+  }
+  /* 公开名单文本抽 IPv4：白名单校验+去重+封顶，名单不可信防投毒 */
+  function parseIpListText(text) {
+    var found = String(text == null ? '' : text).match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [];
+    var seen = {}, out = [];
+    for (var i = 0; i < found.length && out.length < 5000; i++) {
+      if (!validIp(found[i]) || seen[found[i]]) continue;
+      seen[found[i]] = 1; out.push(found[i]);
+    }
+    return out;
+  }
+  /* DoH JSON 取 A 记录 */
+  function parseDohAnswers(json) {
+    var ans = (json && Array.isArray(json.Answer)) ? json.Answer : [];
+    var seen = {}, out = [];
+    ans.forEach(function (a) {
+      if (a && a.type === 1 && typeof a.data === 'string' && validIp(a.data.trim()) &&
+          a.data.indexOf(':') === -1 && !seen[a.data.trim()]) {
+        seen[a.data.trim()] = 1; out.push(a.data.trim());
+      }
+    });
+    return out;
+  }
+  /* 目录实测出口状态：true=US 单一出口（clientIp=本身、IPv4）；
+   * false=目录实测出口不是它自己/IPv6；null=目录没给数据。 */
+  function directoryExitState(c) {
+    if (!c || typeof c.ip !== 'string' || c.ip.indexOf(':') !== -1) return false;
+    if (!c.dirClientIp) return null;
+    return c.dirClientIp.toLowerCase() === c.ip.toLowerCase();
+  }
+  /* 多源合并：目录候选为底，额外名单标来源；addsNew 源可新增候选
+   * （无目录数据，出口未知）。排序：多源重叠最前，其次目录单一出口，
+   * 再住宅参考序，最后保持原序。extraLists=[{label,addsNew,ips}] */
+  function mergeCandidates(dirCands, extraLists) {
+    var byIp = {}, out = [];
+    (dirCands || []).forEach(function (c) {
+      var copy = {}; Object.keys(c).forEach(function (k) { copy[k] = c[k]; });
+      copy.sources = (c.sources || ['目录']).slice();
+      byIp[c.ip.toLowerCase()] = copy; out.push(copy);
+    });
+    (extraLists || []).forEach(function (src) {
+      (src.ips || []).forEach(function (ip) {
+        if (!validIp(ip) || ip.indexOf(':') !== -1) return;
+        var key = ip.toLowerCase(), hit = byIp[key];
+        if (hit) {
+          if (hit.sources.indexOf(src.label) === -1) hit.sources.push(src.label);
+        } else if (src.addsNew) {
+          var cand = annotateAsn({ ip: ip, port: 443, country: 'US', city: '',
+            asn: '', asnOrg: '', sources: [src.label], dirClientIp: '', dirColo: '' });
+          byIp[key] = cand; out.push(cand);
+        }
+      });
+    });
+    out.forEach(function (c, i) {
+      c.sourceCount = c.sources.length;
+      c.overlap = c.sourceCount >= 2;
+      c._mergeIdx = i;
+    });
+    out.sort(function (a, b) {
+      if (a.overlap !== b.overlap) return a.overlap ? -1 : 1;
+      var ea = directoryExitState(a) === true ? 0 : 1;
+      var eb = directoryExitState(b) === true ? 0 : 1;
+      if (ea !== eb) return ea - eb;
+      var na = asnTier(a), nb = asnTier(b);
+      if (na !== nb) return na - nb;
+      return a._mergeIdx - b._mergeIdx;
+    });
+    out.forEach(function (c) { delete c._mergeIdx; });
+    return out;
+  }
+  /* 出口预筛：真全通两档只让目录实测 US 单一出口进验真队列；
+   * 非真全通档不预筛（旧标准照走）。返回队列与被预筛掉的颗数。 */
+  function gateQueueFilter(cands, mode) {
+    var list = cands || [];
+    if (!screenModeGate(mode)) return { queue: list, prefiltered: 0 };
+    var queue = list.filter(function (c) { return directoryExitState(c) === true; });
+    return { queue: queue, prefiltered: list.length - queue.length };
   }
   /* 排序第一标准单一出口：单一出口 > 未实测 > 已淘汰（IPv6出口/NAT池跳变）
    * > 不可用；同档内住宅 ASN > ASN未知 > 不在住宅名单（参考序不淘汰），
@@ -45474,6 +45574,9 @@
     var exit = (typeof json.proxyIP === 'string' && validIp(json.proxyIP.trim()))
       ? json.proxyIP.trim() : null;
     return annotateExit({ ip: candidate.ip, port: 443, city: candidate.city,
+      sources: candidate.sources, sourceCount: candidate.sourceCount,
+      overlap: candidate.overlap, dirClientIp: candidate.dirClientIp,
+      dirColo: candidate.dirColo,
       asn: normalizeAsn(candidate.asn) != null ? candidate.asn
         : (json.asn != null ? json.asn : (json.as != null ? json.as : json.asNumber)),
       asnOrg: candidate.asnOrg || json.asOrganization || json.asnOrg || '',
@@ -45525,7 +45628,10 @@
    * （含 data/result 嵌套）、出口 IP 字段、纯文本含目标/任意 IP。
    * 判不了返回 unrecognized，调用方切下一层，不冒充不可用。 */
   function parseCustomCheckResponse(body, candidate) {
-    var base = { ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn, asnOrg: candidate.asnOrg || '', ms: null };
+    var base = { ip: candidate.ip, port: 443, city: candidate.city, asn: candidate.asn, asnOrg: candidate.asnOrg || '', ms: null,
+      sources: candidate.sources, sourceCount: candidate.sourceCount,
+      overlap: candidate.overlap, dirClientIp: candidate.dirClientIp,
+      dirColo: candidate.dirColo };
     var text = String(body == null ? '' : body).trim();
     var json = null;
     try { json = JSON.parse(text); } catch (e) { /* 纯文本 */ }
@@ -45647,11 +45753,11 @@
   var SCREEN_MODE_KEY = 'pxsScreenMode';
   var SCREEN_MODES = [
     { key: 'res-full', label: '家宽 + 真全通',
-      note: '先筛家宽，五站真全通（证书对得上）才算能用；家宽不满 8 颗再筛其他补，其他也须真全通。验真要通过你的 Worker 拨号，一轮上限别开太大（50-100 颗）。' },
+      note: '先过出口预筛（只留目录实测出口就是它自己的），再先筛家宽，五站真全通（证书对得上）才算能用；家宽不满 8 颗再筛其他补，其他也须真全通。验真要通过你的 Worker 拨号，上限默认 50 颗，别开太大。' },
     { key: 'res-only', label: '只要家宽',
       note: '只筛家宽，不筛其他，也不验证书，检测接口说通就算能用；家宽不满 8 颗也不补其他。' },
     { key: 'full-only', label: '只要真全通',
-      note: '不分家宽和其他，按目录顺序筛，五站真全通才算能用，满 8 颗停。验真要通过你的 Worker 拨号，一轮上限别开太大（50-100 颗）。' },
+      note: '不分家宽和其他，先过出口预筛（只留目录实测出口就是它自己的），多源重叠的排前面先验，五站真全通才算能用，满 8 颗停。验真要通过你的 Worker 拨号，上限默认 50 颗，别开太大。' },
     { key: 'any', label: '不限',
       note: '旧标准：先筛家宽、不满 8 颗筛其他补满，不验证书，检测接口说通就算能用。' }
   ];
@@ -45669,7 +45775,9 @@
   }
   function screenItem(c) {
     var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn,
-      asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通' });
+      asnOrg: c.asnOrg, ok: true, ms: null, note: '淘汰·未测连通',
+      sources: c.sources, sourceCount: c.sourceCount, overlap: c.overlap,
+      dirClientIp: c.dirClientIp, dirColo: c.dirColo });
     return { cand: c, dq: r.exitQualified === false ? r : null };
   }
   function planScreenRounds(cands, cap, mode) {
@@ -45999,6 +46107,7 @@
     else if (asnKind === 'non-residential') add('asn-non-residential', '不在住宅名单', 'muted');
     else if (asnKind === 'unknown') add('asn-unknown', '住宅未知', 'muted');
     if (r.sunk) add('sunk', '以前被换下过', 'muted');
+    if ((r.sourceCount || 0) >= 2 || r.overlap) add('overlap', '多源重叠', 'info');
     if (typeof r.verified === 'boolean')
       add(r.verified ? 'verified' : 'unverified', r.verified ? '已验通' : '还没验通', r.verified ? 'good' : 'warn');
     if (typeof r.pending === 'boolean')
@@ -46156,6 +46265,8 @@
       return { kind: known.kind, qualified: known.kind === 'single', exit: known.exit, label: known.label };
     var obs = r.exitObserved || r.exitApiObserved;
     if (obs) return classifyCandidateExit(r.ip, obs, r.exitSource || '外部API');
+    /* 目录实测字段（clientIp）作出口证据：目录生成时经候选实测的出口 */
+    if (r.dirClientIp) return classifyCandidateExit(r.ip, r.dirClientIp, '目录实测');
     return classifyCandidateExit(r.ip, null);
   }
   /* 设锁定门槛：已证不合格不可设；单一出口可设；未实测可设但必须明说
@@ -46230,6 +46341,9 @@
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
     asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
+    EXTRA_SOURCES: EXTRA_SOURCES, parseIpListText: parseIpListText,
+    parseDohAnswers: parseDohAnswers, directoryExitState: directoryExitState,
+    mergeCandidates: mergeCandidates, gateQueueFilter: gateQueueFilter,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
     DIRECTORY_URL: DIRECTORY_URL, CHECK_URL: CHECK_URL,
@@ -46460,10 +46574,10 @@
     var box = el('div', 'pxs-card');
     box.appendChild(el('h3', '', '筛选 ProxyIP'));
     box.appendChild(el('p', 'pxs-warn',
-      '先看出口稳不稳：好 IP 是出口就是它自己、每次不变。出口会变的、走 IPv6 出口的，直接淘汰不能选。还没测过出口的排中间。候选来自公共目录，每天更新。筛法四档自己选（下面单选）：家宽+真全通、只要家宽、只要真全通、不限。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。检测接口报的出口只作参考；你在 IP 检测站看到的出口可以填进每行，当场判断。没测过的可以先放进备选池，设成固定 IP 后要自己刷检测站，多次不变才算数。拉目录和检测接口不经过你的 Worker；真全通两档的证书验真要通过你的 Worker 拨号。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：名单可能有漏，只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
+      '新筛法（跟旧的区别）：候选不再只靠一份目录，而是目录加另外三份公开名单一起拉、去重合并，几份名单都有的（多源重叠）排前面先验；真全通两档先过出口预筛——只让目录实测出口就是它自己的进五站验真，出口会变的、没数据的先淘汰不送验，省拨号。说清一个做不到的：浏览器没法自己实测出口（设不了连接的域名），所以出口证据用目录实测字段加检测接口，不冒充现场实测；设成固定 IP 后自己刷 IP 检测站，多次不变才算数。筛法四档自己选（下面单选）：家宽+真全通、只要家宽、只要真全通、不限，上限默认 50 颗。验证先用你填的检测接口，没填用内置的，都不行就直接用目录名单。拉名单和检测接口不经过你的 Worker；真全通两档的证书验真要通过你的 Worker 拨号。每行还标了是不是住宅宽带（对照美国住宅运营商名单，2026-12-16 数据）：只作参考，住宅的排前面，不在名单不淘汰，查不到就标未知。'));
     var row = el('div', 'pxs-row');
     var country = el('input', 'pxs-input'); country.value = 'US'; country.maxLength = 2; country.title = '国家代码';
-    var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '60';
+    var limit = el('input', 'pxs-input'); limit.type = 'number'; limit.value = '50';
     limit.min = '1'; limit.max = '500'; limit.title = '最多验证/展示数量';
     var startBtn = el('button', 'pxs-btn', '开始筛选');
     var cancelBtn = el('button', 'pxs-btn pxs-btn-ghost', '取消'); cancelBtn.disabled = true;
@@ -46532,6 +46646,7 @@
         parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
       return { isCurrent: !!isPin, exitKind: r.exitKind, asnKind: r.asnKind,
         city: r.city, ms: (!modalDirect && r.ok) ? r.ms : null, direct: modalDirect,
+        sourceCount: r.sourceCount, overlap: r.overlap,
         uncheckedConnect: !!(r.note && r.note.indexOf('未测连通') !== -1), ok: r.ok };
     }
     function updateSelectedNote() {
@@ -46578,6 +46693,8 @@
         var isPin = currentPinKey && parseEndpointKey(currentPinKey) &&
           parseEndpointKey(currentPinKey).ip === r.ip.toLowerCase();
         var text = el('span', '', buildCheckTarget(r) + ' ' + (r.city || '') +
+          (r.dirColo ? ' ' + r.dirColo : '') +
+          ((r.sourceCount || 0) >= 2 ? ' · 多源重叠（' + (r.sources || []).join('+') + '）' : '') +
           (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
           (direct ? ' · 目录候选·未实时验证'
@@ -46597,6 +46714,8 @@
           if (dq) cb.checked = false;
           line.className = 'pxs-item' + (r.ok && !dq ? '' : ' off');
           text.textContent = buildCheckTarget(r) + ' ' + (r.city || '') +
+          (r.dirColo ? ' ' + r.dirColo : '') +
+          ((r.sourceCount || 0) >= 2 ? ' · 多源重叠（' + (r.sources || []).join('+') + '）' : '') +
             (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
             (direct ? ' · 目录候选·未实时验证'
@@ -46616,16 +46735,60 @@
     startBtn.onclick = function () {
       startBtn.disabled = true; cancelBtn.disabled = false; applyBtn.disabled = true;
       list.innerHTML = ''; sorted = []; modalFilter = 'all'; modalFilterBox.innerHTML = ''; selectedNote.textContent = '';
-      status.textContent = '正在拉取公共目录…';
+      status.textContent = '正在拉目录和另外三份公开名单…';
       ctrl = new AbortController();
-      var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
+      var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 50));
       var mode = screenMode;
       var gateOn = screenModeGate(mode);
-      fetch(DIRECTORY_URL, { signal: ctrl.signal, cache: 'no-store' })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function (data) {
-          var cands = filterCandidates(data, country.value.trim().toUpperCase());
-          if (!cands.length) { status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
+      var countryCode = country.value.trim().toUpperCase();
+      /* 多源聚合：目录为主源，另外三份名单并行拉，单份失败不拦筛选
+       * （状态行明说哪份没拉到）；额外名单是美国专用，非 US 不拉。 */
+      function fetchExtra(src) {
+        var opts = { signal: ctrl.signal, cache: 'no-store' };
+        if (src.kind === 'doh') opts.headers = { 'Accept': 'application/dns-json' };
+        return fetch(src.url, opts)
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status);
+            return src.kind === 'doh' ? r.json() : r.text(); })
+          .then(function (body) {
+            return { label: src.label, addsNew: src.addsNew,
+              ips: src.kind === 'doh' ? parseDohAnswers(body) : parseIpListText(body) };
+          })
+          .catch(function (e) {
+            if (ctrl.signal.aborted) throw e;
+            return { label: src.label, addsNew: src.addsNew, ips: [], failed: true };
+          });
+      }
+      var aggNote = '';
+      Promise.all([
+        fetch(DIRECTORY_URL, { signal: ctrl.signal, cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+        countryCode === 'US'
+          ? Promise.all(EXTRA_SOURCES.map(fetchExtra))
+          : Promise.resolve([])
+      ])
+        .then(function (both) {
+          var data = both[0], extraLists = both[1];
+          var dirCands = filterCandidates(data, countryCode);
+          if (!dirCands.length && !extraLists.some(function (x) { return x.addsNew && x.ips.length; })) {
+            status.textContent = '该地区无 443 候选，换个国家代码再试。'; return null; }
+          var merged = mergeCandidates(dirCands, extraLists);
+          var overlapCount = merged.filter(function (c) { return c.overlap; }).length;
+          var failedSrc = extraLists.filter(function (x) { return x.failed; })
+            .map(function (x) { return x.label; });
+          aggNote = '多源聚合 ' + merged.length + ' 颗（目录 ' + dirCands.length +
+            ' 颗' + extraLists.map(function (x) {
+              return '、' + x.label + (x.failed ? '没拉到' : ' ' + x.ips.length + ' 颗');
+            }).join('') + '），多源重叠 ' + overlapCount + ' 颗排前面先验' +
+            (failedSrc.length ? '（' + failedSrc.join('、') + '没拉到，不影响其余）' : '') + '。';
+          var gated = gateQueueFilter(merged, mode);
+          var cands = gated.queue;
+          if (gateOn) aggNote += '出口预筛：只留目录实测出口就是它自己的 ' +
+            cands.length + ' 颗进验真，其余 ' + gated.prefiltered +
+            ' 颗（出口会变/没数据）先淘汰不送验。';
+          if (!cands.length) {
+            status.textContent = aggNote + '这一轮没有能进验真的候选，什么都没改。可以换「不限」档按旧标准筛，或稍后再试。';
+            return null;
+          }
           var plan = planScreenRounds(cands, cap, mode);
           var resItems = plan.residential, otherItems = plan.others;
           var probeItem = resItems.filter(function (x) { return !x.dq; })[0] ||
@@ -46633,7 +46796,7 @@
           if (!probeItem) {
             sorted = sortResults(resItems.concat(otherItems).slice(0, cap)
               .map(function (x) { return x.dq; }).filter(Boolean));
-            status.textContent = '候选 ' + sorted.length + ' 个出口全不合格，已淘汰。换个地区再试，或填实测出口重新判断。';
+            status.textContent = aggNote + '候选 ' + sorted.length + ' 个出口全不合格，已淘汰。换个地区再试，或填实测出口重新判断。';
             renderList(false); return null;
           }
           /* 验证层顺序：自定义 API（填了优先）→ 内置 API → 目录直选。
@@ -46650,18 +46813,21 @@
             var picked = directScreenItems(plan);
             sorted = sortResults(picked.items.map(function (x) {
               return x.dq || annotateExit({ ip: x.cand.ip, port: 443, city: x.cand.city,
-                asn: x.cand.asn, asnOrg: x.cand.asnOrg, ok: true, ms: null, note: '目录直选' });
+                asn: x.cand.asn, asnOrg: x.cand.asnOrg, ok: true, ms: null, note: '目录直选',
+                sources: x.cand.sources, sourceCount: x.cand.sourceCount,
+                overlap: x.cand.overlap, dirClientIp: x.cand.dirClientIp,
+                dirColo: x.cand.dirColo });
             }));
             var dq = sorted.filter(function (r) { return r.exitQualified === false; }).length;
             rememberAsn(sorted, '目录');
             var screenNote = mode === 'res-only'
               ? '只要家宽档：只放家宽 ' + sorted.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗），不放其他。'
               : mode === 'full-only'
-              ? '只要真全通档：不分家宽和其他，按目录顺序放 ' + sorted.length + ' 颗。'
+              ? '只要真全通档：不分家宽和其他，多源重叠排前放 ' + sorted.length + ' 颗。'
               : picked.residentialOnly
               ? '先只放家宽 ' + resItems.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗，满 8 颗没再放其他）。'
               : '家宽能选的只有 ' + picked.residentialSelectable + ' 颗不满 8 颗，家宽排前、其他补进来，一共 ' + sorted.length + ' 颗。';
-            var directStatus = reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
+            var directStatus = aggNote + reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
               (dq ? '已知不合格淘汰 ' + dq + ' 个（禁勾选）。' : '') +
               '选好保存后，更新订阅自己验出口。';
             if (!gateOn) { status.textContent = directStatus; renderList(true); return null; }
@@ -46728,7 +46894,7 @@
                       : idx >= otherItems.length
                       ? '，候选都筛完了，能用还是只有 ' + usable + ' 颗，没满 8 颗。'
                       : '，筛到上限 ' + cap + ' 颗就停了，能用 ' + usable + ' 颗，没满 8 颗，可以把上限调大再筛。';
-                    return finish('只要真全通档：不分家宽和其他，按目录顺序筛了 ' +
+                    return finish('只要真全通档：不分家宽和其他，多源重叠排前筛了 ' +
                       otherSeen + ' 颗' + tailF);
                   }
                   var head = resItems.length
@@ -46749,7 +46915,7 @@
                 idx += batch.length; otherSeen += batch.length;
                 batch.forEach(function (x) { if (x.dq) shownDq.push(x.dq); });
                 status.textContent = mode === 'full-only'
-                  ? '只要真全通档：按目录顺序筛，已看 ' + otherSeen + ' 颗…'
+                  ? '只要真全通档：多源重叠排前筛，已看 ' + otherSeen + ' 颗…'
                   : resItems.length
                   ? '家宽能用 ' + resUsable + ' 颗不满 8 颗，第二轮筛其他补满，已看 ' + otherSeen + ' 颗…'
                   : '没有家宽，筛其他，已看 ' + otherSeen + ' 颗…';
@@ -46776,7 +46942,7 @@
                 return tryLayer(i + 1);
               }
               status.textContent = layer.name + (mode === 'full-only'
-                ? '按目录顺序筛…'
+                ? '多源重叠排前筛…'
                 : resItems.length ? '第一轮验家宽…' : '没有家宽，筛其他…');
               return runRounds(layer, probe).then(function (out) {
                 if (out.cancelled) return out;
@@ -46804,15 +46970,15 @@
           var dqCount = sorted.filter(function (r) { return r.ok && r.exitQualified === false; }).length;
           var unCount = okCount - singleCount - dqCount;
           if (!okCount) {
-            status.textContent = (out.screenNote || '') + (gateDqCount
+            status.textContent = aggNote + (out.screenNote || '') + (gateDqCount
               ? fullGateNoneNote(mode)
               : mode === 'res-only' ? screenNoneNote(mode)
               : (out.faultNote ? out.faultNote : screenNoneNote(mode)) + '什么都没改。');
             if (gateDqCount) renderList(false);
             return;
           }
-          if (singleCount + unCount === 0) { status.textContent = (out.screenNote || '') + '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
-          status.textContent = (out.layerNote || '') + (out.faultNote || '') + (out.screenNote || '') + '可用 ' + okCount + '/' + sorted.length +
+          if (singleCount + unCount === 0) { status.textContent = aggNote + (out.screenNote || '') + '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
+          status.textContent = aggNote + (out.layerNote || '') + (out.faultNote || '') + (out.screenNote || '') + '可用 ' + okCount + '/' + sorted.length +
             '：出口稳的 ' + singleCount + '、还没测出口的 ' + unCount + '、淘汰 ' + dqCount +
             (gateDqCount ? '，只连上门淘汰 ' + gateDqCount : '') +
             '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && !r.gateDq && r.asnKind === 'residential'; }).length +
