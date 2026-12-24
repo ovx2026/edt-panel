@@ -45641,7 +45641,7 @@
   }
   function countUsable(results) {
     return (results || []).filter(function (r) {
-      return r && r.ok && r.exitQualified !== false; }).length;
+      return r && r.ok && r.exitQualified !== false && !r.gateDq; }).length;
   }
   function screenItem(c) {
     var r = annotateExit({ ip: c.ip, port: 443, city: c.city, asn: c.asn,
@@ -45862,6 +45862,47 @@
       var row = rows[0];
       return { endpoint: pinKey, row: row, verdict: aiVerdict(row),
         lines: row.sites.map(fixedIpSiteLine), summary: fixedIpSummary(row) };
+    });
+  }
+  /* 真全通门槛（2026-12-24 用户：EDT 筛选加 xiaoman 同款证书验真，
+   * 筛选处加开关，筛不出来能关掉用旧标准）：开关默认开，存本浏览器
+   * localStorage pxsFullGate（'0' 关，其余含没存过都开）。开时验证
+   * 通过的候选再逐颗串行过五站证书验真（同 checkip 同判定，串行
+   * 不并发轰限速），五站真全通才算能用；不真全通标 gateDq 淘汰
+   * 不可勾选，countUsable 不计，两轮满 8/补满按真全通数算。关时
+   * 不跑这层，旧标准逐字不变。取消在颗与颗之间停，不写回。 */
+  var FULL_GATE_KEY = 'pxsFullGate';
+  function parseFullGate(v) { return v !== '0' && v !== false; }
+  function fullGateReason(row) {
+    var v = aiVerdict(row);
+    if (v.full) return '五站真全通（证书对得上）';
+    if (v.allOk) return '只连上门，证书对不上';
+    return v.okCount + '/5 站通，没到真全通';
+  }
+  function fullGateNoneNote() {
+    return '这一轮一颗真全通的都没有（只连上门的都淘汰了）。真全通本来就少，可以调大上限再筛，或关掉上面「只留真全通」开关，按旧标准（检测接口说通就算能用）再筛。';
+  }
+  function applyFullGate(results, fetchFn, onProgress, signal) {
+    var todo = (results || []).filter(function (r) {
+      return r && r.ok && r.exitQualified !== false && !r.gateChecked; });
+    var done = 0, passed = 0, chain = Promise.resolve(), cancelled = false;
+    todo.forEach(function (r) {
+      chain = chain.then(function () {
+        if (cancelled || (signal && signal.aborted)) { cancelled = true; return null; }
+        var ep = r.ip + ':' + (r.port || 443);
+        return checkPoolIps([ep], fetchFn).then(function (rows) {
+          var v = aiVerdict(rows[0]);
+          r.gateChecked = true; r.fullGate = v.full; r.gateDq = !v.full;
+          r.gateNote = fullGateReason(rows[0]);
+          if (v.full) passed++;
+          done++;
+          if (onProgress) onProgress(done, todo.length, r);
+        });
+      });
+    });
+    return chain.then(function () {
+      return { results: results, cancelled: cancelled || !!(signal && signal.aborted),
+        checked: done, passed: passed };
     });
   }
   /* 徽标（2026-12-24 用户：只是补充徽标，现在的信息留着）：把每颗 IP 的
@@ -46117,7 +46158,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -46327,6 +46368,21 @@
       })
       .catch(function () { return map; });
   }
+  /* 服务器逐站验真：同逐个测 AI/一键验证的 checkip，筛选门槛共用 */
+  function checkOneIp(ep, site) {
+    var m = ep.match(/^\[(.+)\]:(\d+)$/) || ep.match(/^(.+):(\d+)$/);
+    var ip = m ? m[1] : ep, port = m ? m[2] : '443';
+    return fetch('/admin/checkip?ip=' + encodeURIComponent(ip) + '&port=' + port +
+      '&target=' + encodeURIComponent(site.host) + '&_t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) {
+        var ct = r.headers.get('content-type') || '';
+        if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
+        return r.json().then(function (d) {
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          return d;
+        });
+      });
+  }
   function openModal() {
     injectCss();
     if (document.getElementById('proxyipScreenModal')) return;
@@ -46356,6 +46412,19 @@
       } catch (e) { /* 忽略 */ }
     });
     box.appendChild(customApi);
+    var gateRow = el('div', 'pxs-row');
+    var gateSwitch = el('input'); gateSwitch.type = 'checkbox'; gateSwitch.id = 'proxyipFullGate';
+    try { gateSwitch.checked = parseFullGate(localStorage.getItem(FULL_GATE_KEY)); }
+    catch (e) { gateSwitch.checked = true; }
+    var gateLabel = el('label', '', '只留真全通（证书对得上）');
+    gateLabel.htmlFor = 'proxyipFullGate'; gateLabel.style.fontWeight = '600';
+    gateSwitch.addEventListener('change', function () {
+      try { localStorage.setItem(FULL_GATE_KEY, gateSwitch.checked ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    });
+    gateRow.appendChild(gateSwitch); gateRow.appendChild(gateLabel);
+    box.appendChild(gateRow);
+    box.appendChild(el('p', 'pxs-note',
+      '开（默认）：候选还要过五站证书验真，ChatGPT、Claude、Gemini、Google、X 五站真全通才算能用、才能勾选，只连上门（证书对不上）的淘汰。真全通本来就少，可能一颗都筛不出来。关：按旧标准，检测接口说通就算能用。'));
     var status = el('p', 'pxs-status', ''); box.appendChild(status);
     var modalFilterBox = el('div', 'pxs-filters'); box.appendChild(modalFilterBox);
     var selectedNote = el('span', 'pxs-note', ''); box.appendChild(selectedNote);
@@ -46408,7 +46477,8 @@
       sorted.forEach(function (r, i) {
         annotateExit(r);
         if (!matchesBadgeFilter(modalBadgeRowOf(r), modalFilter)) return;
-        var disqualified = r.exitQualified === false;
+        var disqualified = r.exitQualified === false || !!r.gateDq;
+        var gateSuffix = r.gateNote ? ' · ' + r.gateNote + (r.gateDq ? '，淘汰不能选' : '') : '';
         var line = el('div', 'pxs-item' + (r.ok && !disqualified ? '' : ' off'));
         var cb = el('input'); cb.type = 'checkbox'; cb.disabled = !r.ok || disqualified;
         if (keepChecked || typeof r._checked === 'boolean') cb.checked = !!r._checked && !cb.disabled;
@@ -46424,7 +46494,7 @@
           (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
           (direct ? ' · 目录候选·未实时验证'
-            : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)));
+            : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)) + gateSuffix);
         var badges = badgeBox(modalBadgeRowOf(r));
         var textWrap = el('div'); textWrap.style.flex = '1 1 auto'; textWrap.style.minWidth = '0';
         textWrap.appendChild(text); textWrap.appendChild(badges);
@@ -46435,7 +46505,7 @@
         if (r.exitSource === '实测输入' && r.exitObserved) exitIn.value = r.exitObserved;
         exitIn.addEventListener('input', function () {
           annotateExit(r, exitIn.value);
-          var dq = r.exitQualified === false;
+          var dq = r.exitQualified === false || !!r.gateDq;
           cb.disabled = !r.ok || dq;
           if (dq) cb.checked = false;
           line.className = 'pxs-item' + (r.ok && !dq ? '' : ' off');
@@ -46443,10 +46513,10 @@
             (isPin ? ' · 现在用的固定 IP' : '') + ' · ' + r.exitLabel + ' · ' + r.asnLabel +
           (r.note && r.note.indexOf('未测连通') !== -1 ? ' · 还没测连通（先淘汰，填了实测出口重新判断后，保存了也要自己验）' : '') +
             (direct ? ' · 目录候选·未实时验证'
-              : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note));
+              : (r.ok ? (' · ' + (r.ms == null ? '延迟未知' : r.ms + 'ms')) : ' · ' + r.note)) + gateSuffix;
           renderBadges(badges, modalBadgeRowOf(r));
           r._checked = cb.checked; renderModalChips(); updateSelectedNote();
-          applyBtn.disabled = !sorted.some(function (x) { return x.ok && x.exitQualified !== false; });
+          applyBtn.disabled = !sorted.some(function (x) { return x.ok && x.exitQualified !== false && !x.gateDq; });
         });
         line.appendChild(exitIn);
         list.appendChild(line);
@@ -46454,7 +46524,7 @@
       if (sorted.length && !list.children.length)
         list.appendChild(el('p', 'pxs-note', '这一类现在没有，点「全部」看全部。'));
       updateSelectedNote();
-      applyBtn.disabled = !sorted.some(function (r) { return r.ok && r.exitQualified !== false; });
+      applyBtn.disabled = !sorted.some(function (r) { return r.ok && r.exitQualified !== false && !r.gateDq; });
     }
     startBtn.onclick = function () {
       startBtn.disabled = true; cancelBtn.disabled = false; applyBtn.disabled = true;
@@ -46462,6 +46532,7 @@
       status.textContent = '正在拉取公共目录…';
       ctrl = new AbortController();
       var cap = Math.max(1, Math.min(500, parseInt(limit.value, 10) || 60));
+      var gateOn = gateSwitch.checked;
       fetch(DIRECTORY_URL, { signal: ctrl.signal, cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (data) {
@@ -46498,21 +46569,38 @@
             var screenNote = picked.residentialOnly
               ? '先只放家宽 ' + resItems.length + ' 颗（能选的 ' + picked.residentialSelectable + ' 颗，满 8 颗没再放其他）。'
               : '家宽能选的只有 ' + picked.residentialSelectable + ' 颗不满 8 颗，家宽排前、其他补进来，一共 ' + sorted.length + ' 颗。';
-            status.textContent = reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
+            var directStatus = reason + '已切目录直选：以下为目录每日验证过的候选，没实时验证、出口多为还没测。' + screenNote +
               (dq ? '已知不合格淘汰 ' + dq + ' 个（禁勾选）。' : '') +
               '选好保存后，更新订阅自己验出口。';
-            renderList(true); return null;
+            if (!gateOn) { status.textContent = directStatus; renderList(true); return null; }
+            return gateResults(sorted).then(function (out) {
+              if (out.cancelled) return { cancelled: true };
+              var passed = sorted.filter(function (r) { return r.fullGate; }).length;
+              status.textContent = directStatus + (passed
+                ? '真全通门槛已验：' + passed + ' 颗五站真全通能选，其余只连上门的淘汰。'
+                : fullGateNoneNote());
+              renderList(true); return null;
+            });
+          }
+          function gateResults(results) {
+            if (!gateOn) return Promise.resolve({ results: results, cancelled: !!(ctrl.signal.aborted) });
+            return applyFullGate(results, checkOneIp, function (done, total) {
+              status.textContent = '正在验真 ' + done + '/' + total + ' 颗（五站证书对得上才算能用）…';
+            }, ctrl.signal).then(function (out) {
+              return { results: out.results, cancelled: out.cancelled };
+            });
           }
           function verifyItems(items, layer, probeResult, progressLabel) {
             var todo = items.filter(function (x) { return !x.dq && x !== probeItem; })
               .map(function (x) { return x.cand; });
             var base = probeResult && items.indexOf(probeItem) !== -1 ? [probeResult] : [];
             if (!todo.length)
-              return Promise.resolve({ results: base, cancelled: !!(ctrl.signal.aborted) });
+              return gateResults(base);
             return verifyAll(todo, layer.fn, function (done, total) {
               status.textContent = progressLabel + '验证进度 ' + (done + base.length) + '/' + (total + base.length) + '…';
             }, ctrl.signal).then(function (out) {
-              return { results: base.concat(out.results), cancelled: out.cancelled };
+              if (out.cancelled) return { results: base.concat(out.results), cancelled: true };
+              return gateResults(base.concat(out.results));
             });
           }
           /* 两轮分类筛选（用户定版）：第一轮只验家宽，能用满 8 颗停；
@@ -46599,15 +46687,23 @@
           if (out.cancelled) { status.textContent = '已取消，什么都没改。'; return; }
           sorted = sortResults(out.results.concat(out.preDq || []).map(function (r) { return annotateExit(r); }));
           rememberAsn(sorted, '目录');
-          var okCount = sorted.filter(function (r) { return r.ok; }).length;
-          var singleCount = sorted.filter(function (r) { return r.ok && r.exitQualified === true; }).length;
+          var okCount = sorted.filter(function (r) { return r.ok && !r.gateDq; }).length;
+          var gateDqCount = sorted.filter(function (r) { return r.gateDq; }).length;
+          var singleCount = sorted.filter(function (r) { return r.ok && !r.gateDq && r.exitQualified === true; }).length;
           var dqCount = sorted.filter(function (r) { return r.ok && r.exitQualified === false; }).length;
           var unCount = okCount - singleCount - dqCount;
-          if (!okCount) { status.textContent = (out.screenNote || '') + (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。'; return; }
+          if (!okCount) {
+            status.textContent = (out.screenNote || '') + (gateDqCount
+              ? fullGateNoneNote()
+              : (out.faultNote ? out.faultNote : '一个能用的都没有') + '，什么都没改。换个地区或稍后重试。');
+            if (gateDqCount) renderList(false);
+            return;
+          }
           if (singleCount + unCount === 0) { status.textContent = (out.screenNote || '') + '可用 ' + okCount + ' 个能连上，但出口全不合格（走 IPv6 或出口会变，淘汰 ' + dqCount + ' 个），没法保存。换个地区或稍后重试。'; renderList(false); return; }
           status.textContent = (out.layerNote || '') + (out.faultNote || '') + (out.screenNote || '') + '可用 ' + okCount + '/' + sorted.length +
             '：出口稳的 ' + singleCount + '、还没测出口的 ' + unCount + '、淘汰 ' + dqCount +
-            '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && r.asnKind === 'residential'; }).length +
+            (gateDqCount ? '，只连上门淘汰 ' + gateDqCount : '') +
+            '，其中住宅ASN ' + sorted.filter(function (r) { return r.ok && !r.gateDq && r.asnKind === 'residential'; }).length +
             ' 个是住宅宽带（名单只作参考）。出口稳的排前面，住宅的再往前。选好点保存，淘汰的不能选。';
           renderList(false);
         })
@@ -46628,7 +46724,7 @@
       sorted.forEach(function (r0) {
         if (!r0._checked) return;
         var r = annotateExit(r0);
-        if (r.exitQualified === false) pickedDq++;
+        if (r.exitQualified === false || r.gateDq) pickedDq++;
         else picked.push(r);
       });
       if (pickedDq) { status.textContent = '你选的里面有 ' + pickedDq + ' 个出口不合格，已去掉，不保存。'; }
@@ -46852,20 +46948,6 @@
     exitInput.addEventListener('input', function () {
       exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '先等固定 IP 读出来再判断。';
     });
-    function checkOneIp(ep, site) {
-      var m = ep.match(/^\[(.+)\]:(\d+)$/) || ep.match(/^(.+):(\d+)$/);
-      var ip = m ? m[1] : ep, port = m ? m[2] : '443';
-      return fetch('/admin/checkip?ip=' + encodeURIComponent(ip) + '&port=' + port +
-        '&target=' + encodeURIComponent(site.host) + '&_t=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) {
-          var ct = r.headers.get('content-type') || '';
-          if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
-          return r.json().then(function (d) {
-            if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-            return d;
-          });
-        });
-    }
     function setPin(ep, verified, btn, userObserved) {
       /* 单一出口门槛：已证不合格不可设锁定（按钮层已禁，这里再兜一层） */
       var gate = canPin(ep, userObserved);
