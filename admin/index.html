@@ -45775,6 +45775,22 @@
       rows.unshift(rowFor(pinState.pin, '现在用的固定 IP（不在当前列表里）'));
     return rows;
   }
+  /* 备选池每行删除：从池子列表移除一颗（纯逻辑，保存走现有 saveProxy 路径）。
+   * 现在用的固定 IP 不许直接删（先设别的固定 IP 再删它），最后一颗不许删
+   * （池子空了没备份可用），大白话说明在按钮 title 里。 */
+  function removeFromPool(raw, endpoint) {
+    var list = parsePoolList(raw);
+    var next = list.filter(function (k) { return k !== endpoint; });
+    return { value: next.join(','), removed: next.length !== list.length, remaining: next.length };
+  }
+  function deleteButtonState(endpoint, isCurrent, poolCount) {
+    if (isCurrent) return { disabled: true, label: '删除',
+      title: '这是现在用的固定 IP，不能直接删。先把别的 IP 设为固定 IP，再回来删它。' };
+    if (poolCount <= 1) return { disabled: true, label: '删除',
+      title: '池子里就剩这一颗了，删掉就没备份可用，先加一颗再删。' };
+    return { disabled: false, label: '删除',
+      title: '从备选池删掉这一颗，删完自动保存。池子超过 8 颗时固定 IP 会被上游截断乱跳，删到 8 颗以内更稳。' };
+  }
   /* AI 可达检测（面板端）：no-cors 只能判浏览器当前网络可达，判不了出口国家/账号可用 */
   var AI_SITES = [
     { name: 'ChatGPT', url: 'https://chatgpt.com/' },
@@ -46212,7 +46228,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -47040,7 +47056,7 @@
         .catch(function (e) { landingNote.textContent = '落地自检失败（' + e.message + '）。'; })
         .finally(function () { landingBtn.disabled = false; });
     };
-    var currentPoolRaw = '', currentPinKey2 = null;
+    var currentPoolRaw = '', currentPinKey2 = null, currentPinVerified = false;
     exitInput.addEventListener('input', function () {
       exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '先等固定 IP 读出来再判断。';
     });
@@ -47278,7 +47294,7 @@
         .then(function (out) {
           if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败，不代表没设固定 IP，刷新再看')); poolBox.innerHTML = ''; poolFilterBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
-          currentPinKey2 = st ? st.pin : null;
+          currentPinKey2 = st ? st.pin : null; currentPinVerified = !!(st && st.verified);
           if (exitInput.value) exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '';
           /* 当前锁定+备选池行统一带住宅 ASN 标签（与筛选行同口径）；
            * 映射缺失先标未知，查目录补标回来再重渲染同一份状态。 */
@@ -47330,6 +47346,62 @@
                 : '直接设成固定 IP，不用先全测一遍；设的时候会试连一次，没验通就先用着';
               rowPinBtn.onclick = function () { setPin(r.endpoint, false, rowPinBtn); };
               line.appendChild(rowPinBtn);
+              /* 每行删除键：移除后走现有保存路径（改输入框+saveProxy+回读核对），
+               * 失败回滚输入框；池列表变了池标识就变，保存后把固定 IP 记录
+               * 衔接到新池（与筛选写回同口径），衔接失败明说重新设一次。 */
+              var ds = deleteButtonState(r.endpoint, isCurrent, poolRows.length);
+              var delBtn = el('button', 'pxs-btn pxs-btn-ghost', ds.label);
+              delBtn.type = 'button'; delBtn.disabled = ds.disabled; delBtn.title = ds.title;
+              delBtn.style.padding = '6px 14px'; delBtn.style.flex = 'none';
+              delBtn.onclick = function () {
+                if (delBtn.disabled) return;
+                if (typeof global.confirm === 'function' &&
+                  !global.confirm('删掉备选池里的 ' + r.endpoint + '？删完自动保存，等几分钟同步完再生效。')) return;
+                var input = document.getElementById('proxyIP');
+                if (!input) { note.textContent = '找不到 ProxyIP 输入框，什么都没改。'; return; }
+                var prevValue = input.value;
+                var removed = removeFromPool(prevValue, r.endpoint);
+                if (!removed.removed) { note.textContent = '这颗不在当前列表里，什么都没改，刷新面板再看。'; return; }
+                delBtn.disabled = true;
+                input.value = removed.value;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                var rollback = function (msg) {
+                  input.value = prevValue;
+                  input.dispatchEvent(new Event('change', { bubbles: true }));
+                  delBtn.disabled = false;
+                  note.textContent = msg;
+                };
+                if (typeof global.saveProxy !== 'function') {
+                  note.textContent = '已从输入框删掉 ' + r.endpoint + '，请手动点上面的保存键。';
+                  return;
+                }
+                Promise.resolve(global.saveProxy()).then(function () {
+                  return fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
+                    .then(function (resp) { if (!resp.ok) throw new Error('HTTP ' + resp.status); return resp.json(); });
+                }).then(function (cfg) {
+                  if (!cfg || !cfg.反代 || cfg.反代.PROXYIP !== removed.value)
+                    throw new Error('回读不一致');
+                  var finishDel = function (pinNote) {
+                    note.textContent = '已删掉 ' + r.endpoint + '，池子里还剩 ' + removed.remaining +
+                      ' 颗。' + pinNote + '等几分钟同步完再测，不用更新订阅。';
+                    loadPin(removed.value);
+                  };
+                  if (currentPinKey2 && parsePoolList(removed.value).indexOf(currentPinKey2) !== -1) {
+                    fetch('/admin/setpin', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ pool: normalizePoolId(removed.value), pin: currentPinKey2, verified: currentPinVerified }) })
+                      .then(function (resp) {
+                        var ct = resp.headers.get('content-type') || '';
+                        if (!resp.ok || resp.redirected || ct.indexOf('json') === -1) throw new Error('HTTP ' + resp.status);
+                        return resp.json();
+                      })
+                      .then(function () { finishDel('固定 IP 记录已经跟上新列表。'); })
+                      .catch(function () { finishDel('固定 IP 还在列表里，但记录没跟上，请在上面重新设一次固定 IP。'); });
+                  } else finishDel('');
+                }).catch(function (e) {
+                  rollback('删除没保存上（' + e.message + '），已回滚输入框，线上配置没确认改动。');
+                });
+              };
+              line.appendChild(delBtn);
               poolBox.appendChild(line);
             });
             if (poolRows.length && !poolBox.children.length)
