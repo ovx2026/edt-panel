@@ -45585,7 +45585,7 @@
    * 四个布尔字段（面板唯一真源），未设置/非布尔一律显示默认开。告警不驱逐默认开
    * （源站告警只换本次连接、不驱逐锁定）；AAAA 拦截默认开为本地候选建议值，
    * 待用户最终拍板。面板已保存的显式 false 不会被默认值覆盖，须手动打开。
-   * 保存后最长约 60 秒生效。旧配置残留的池优先字段写入时顺手清掉。 */
+   * 保存后等几分钟同步完再测（刚改完就测，出口可能还是旧的）。旧配置残留的池优先字段写入时顺手清掉。 */
   function readSwitchState(cfg) {
     var r = (cfg && typeof cfg === 'object' && cfg.反代 && typeof cfg.反代 === 'object') ? cfg.反代 : {};
     return { pin: typeof r.钉住 === 'boolean' ? r.钉住 : true,
@@ -45835,6 +45835,34 @@
     var va = aiVerdict(a), vb = aiVerdict(b);
     if (vb.sanOkCount !== va.sanOkCount) return vb.sanOkCount - va.sanOkCount;
     return vb.okCount - va.okCount;
+  }
+  /* 一键验证固定 IP（2026-12-24 用户：快捷按钮点一个跳一个站太麻烦）：
+   * 只测当前固定 IP 一颗，串行五站（与逐个测 AI 同 checkip 同判定），
+   * 结果回面板显示不跳转。出口是不是它自己服务器测不了，总结里明说
+   * 要看手机实际出口。纯逻辑：fetchFn(endpoint, site) 同 checkPoolIps。 */
+  function fixedIpSiteLine(x) {
+    if (!x) return '';
+    if (!x.ok) return x.name + ' ✗ 不通' + (x.note ? '（' + x.note + '）' : '');
+    var ms = typeof x.ms === 'number' ? ' ' + x.ms + 'ms' : '';
+    if (x.san === true || x.tier === '证书对得上') return x.name + ' ✓ 真通' + ms + '（证书对得上）';
+    if (x.san === false) return x.name + ' △ 只连上门' + ms + '（证书对不上）';
+    return x.name + ' ✓ 连上了' + ms + '（证书对不对没测出来）';
+  }
+  function fixedIpSummary(row) {
+    var v = aiVerdict(row);
+    var tail = '出口是不是它自己，服务器测不了，要看手机实际出口（下面点 IPPure 或 IP.SB 看，多次不变才算数）。';
+    if (v.full) return '五站真全通，这颗固定 IP 能用。' + tail;
+    if (v.allOk) return '五站只连上门·不算全通：只是连上了，证书对不上' +
+      (v.warning ? '，' + v.warning : '') + '。' + tail;
+    return v.okCount + '/5 站通，这颗固定 IP 不太行，建议换一颗再测。' + tail;
+  }
+  function verifyFixedIp(pinKey, fetchFn, onProgress) {
+    if (!pinKey || !parseEndpointKey(pinKey)) return Promise.resolve(null);
+    return checkPoolIps([pinKey], fetchFn, onProgress).then(function (rows) {
+      var row = rows[0];
+      return { endpoint: pinKey, row: row, verdict: aiVerdict(row),
+        lines: row.sites.map(fixedIpSiteLine), summary: fixedIpSummary(row) };
+    });
   }
   /* 徽标（2026-12-24 用户：只是补充徽标，现在的信息留着）：把每颗 IP 的
    * 主要特征做成一排小徽标方便快速扫，原有长文字一条不删、照样在下面。
@@ -46089,7 +46117,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -46747,8 +46775,11 @@
     var landingNote = el('span', 'pxs-note', '点一次查一次：看你填的落地代理出口是哪个 IP、哪个国家，密码不显示。没填落地会明说，不会拿直连出口糊弄。节点里临时带的落地测不了。');
     landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); wrap.appendChild(landingRow);
     var quickRow = el('div', 'pxs-row'); quickRow.style.marginTop = '10px';
+    var verifyBtn = el('button', 'pxs-btn pxs-btn-blue', '一键验证固定 IP'); verifyBtn.type = 'button';
+    verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在这里，不用一个个跳网站';
+    quickRow.appendChild(verifyBtn);
     quickRow.appendChild(el('span', 'pxs-note',
-      '快捷验证（点开走当前节点，设完固定 IP 后点这里看出口对不对、AI 能不能用）：'));
+      '点一次测完五站，结果显示在下面，不跳转。下面这些是手动备用（点开走当前节点）：出口是不是固定 IP 自己，服务器测不了，要点 IPPure 或 IP.SB 看手机实际出口。'));
     QUICK_LINKS.forEach(function (q) {
       var a = el('a', 'pxs-btn pxs-btn-ghost', q.name);
       a.href = q.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -46757,6 +46788,44 @@
       quickRow.appendChild(a);
     });
     wrap.appendChild(quickRow);
+    var verifyBox = el('div', 'pxs-pool'); verifyBox.style.marginTop = '8px'; wrap.appendChild(verifyBox);
+    var verifying = false;
+    verifyBtn.onclick = function () {
+      if (verifying) return;
+      verifying = true; verifyBtn.disabled = true; verifyBtn.textContent = '正在读固定 IP…';
+      verifyBox.innerHTML = '';
+      var line = el('div'); line.style.flexDirection = 'column'; line.style.alignItems = 'stretch';
+      var head = el('b', '', '正在读现在用的固定 IP…');
+      var detail = el('span', 'pxs-note', '');
+      line.appendChild(head); line.appendChild(detail); verifyBox.appendChild(line);
+      fetchCurrentPin().then(function (cur) {
+        if (!cur || !cur.pin) {
+          head.textContent = '还没读到固定 IP';
+          detail.textContent = '先在上面选一颗设为固定 IP，再点「一键验证固定 IP」。';
+          return null;
+        }
+        head.textContent = '固定 IP：' + cur.pin + '，正在测五站…';
+        return verifyFixedIp(cur.pin, checkOneIp, function (done, total, row) {
+          verifyBtn.textContent = '正在测… ' + done + '/' + total;
+          detail.textContent = row.sites.map(fixedIpSiteLine).join(' · ') +
+            (done < total ? ' · 还在测…' : '');
+        }).then(function (out) {
+          if (!out) {
+            head.textContent = '还没读到固定 IP';
+            detail.textContent = '先在上面选一颗设为固定 IP，再点「一键验证固定 IP」。';
+            return;
+          }
+          if (out.verdict.full) line.className = 'main';
+          head.textContent = '固定 IP：' + out.endpoint + '（' + out.verdict.label + '）';
+          detail.textContent = out.lines.join(' · ') + '。' + out.summary;
+        });
+      }).catch(function (e) {
+        head.textContent = '没测成';
+        detail.textContent = '读固定 IP 或检测时出错（' + e.message + '），刷新面板重新登录再试。';
+      }).finally(function () {
+        verifying = false; verifyBtn.disabled = false; verifyBtn.textContent = '一键验证固定 IP';
+      });
+    };
     landingBtn.onclick = function () {
       landingBtn.disabled = true;
       landingNote.textContent = '正在查落地出口…';
@@ -47014,7 +47083,7 @@
           var st = readSwitchState(cfg);
           pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep; aaaaBlock.checked = st.aaaaBlock;
           pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false;
-          note.textContent = '四个开关点一下就自动保存，不用点上面的保存键（那个键只管备选池输入框）。保存后最长约 60 秒生效，不用更新订阅。';
+          note.textContent = '四个开关点一下就自动保存，不用点上面的保存键（那个键只管备选池输入框）。保存后等几分钟同步完再测（刚改完就测，出口可能还是旧的），不用更新订阅。';
           return cfg;
         });
     }
