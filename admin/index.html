@@ -46202,6 +46202,61 @@
       return { endpoint: r.ip + ':' + (r.port || 443), sites: sites, exit: exit };
     }).filter(Boolean);
   }
+  /* 存量出口补记（2026-12-24）：旧面板筛选保存丢了出口证据，池里明明是
+   * 按单一出口标准筛入的还标「出口还没测」。面板打开时查目录 all.json
+   * 补记：只认目录实测 meta.country=US、meta.clientIp=该IP本身、IPv4；
+   * 查不到/出口≠本身/非US一律不写，保持未测不编造。已有证据不覆盖。 */
+  function missingExitEndpoints(endpoints, cache) {
+    var seen = {}, out = [];
+    (endpoints || []).forEach(function (k) {
+      var ep = parseEndpointKey(k);
+      if (!ep || ep.ip.indexOf(':') !== -1 || seen[k]) return;
+      seen[k] = 1;
+      if (!exitEvidenceOf(cache ? cache[k] : null)) out.push(k);
+    });
+    return out;
+  }
+  function directoryExitRows(data, endpoints, cache) {
+    var want = {};
+    missingExitEndpoints(endpoints, cache).forEach(function (k) {
+      want[parseEndpointKey(k).ip.toLowerCase()] = k;
+    });
+    var rows = (data && Array.isArray(data.data)) ? data.data : [], out = [], done = {};
+    rows.forEach(function (r) {
+      if (!r || typeof r.ip !== 'string') return;
+      var ip = r.ip.trim().toLowerCase(), ep = want[ip], meta = r.meta || {};
+      if (!ep || done[ep] || ip.indexOf(':') !== -1 || !validIp(ip)) return;
+      var clientIp = typeof meta.clientIp === 'string'
+        ? meta.clientIp.trim().toLowerCase() : '';
+      if (meta.country !== 'US' || clientIp !== ip) return;
+      done[ep] = 1;
+      out.push({ endpoint: ep, sites: [],
+        exit: { kind: 'single', exit: ip, source: '目录实测' } });
+    });
+    return out;
+  }
+  /* 出口补记合并：只补 exit，不动已有五站结果与检测时间（不冒充刚测过） */
+  function mergeExitEvidence(cache, rows, ts) {
+    var out = normalizeAiCheckCache(cache, ts);
+    (rows || []).forEach(function (r) {
+      if (!r || !parseEndpointKey(r.endpoint)) return;
+      var exit = normalizeExitEvidence(r.exit);
+      if (!exit) return;
+      var old = out[r.endpoint];
+      if (old && old.exit) return;
+      out[r.endpoint] = old
+        ? { ts: old.ts, sites: old.sites, exit: exit }
+        : { ts: ts, sites: [], exit: exit };
+    });
+    return normalizeAiCheckCache(out, ts);
+  }
+  /* 节流计划：无证据且24小时内没查过目录的才查（目录每日更新） */
+  function planExitBackfill(endpoints, cache, checked, now) {
+    return missingExitEndpoints(endpoints, cache).filter(function (k) {
+      var t = checked ? checked[k] : null;
+      return !(typeof t === 'number' && now - t < 24 * 3600 * 1000);
+    });
+  }
   function aiCacheLabel(entry, now) {
     if (!entry || !entry.ts) return '';
     var d = new Date(entry.ts);
@@ -46375,7 +46430,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, missingExitEndpoints: missingExitEndpoints, directoryExitRows: directoryExitRows, mergeExitEvidence: mergeExitEvidence, planExitBackfill: planExitBackfill, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     EXTRA_SOURCES: EXTRA_SOURCES, parseIpListText: parseIpListText,
     parseDohAnswers: parseDohAnswers, directoryExitState: directoryExitState,
@@ -46555,6 +46610,51 @@
     saveAsnMap(map);
     return map;
   }
+  /* 目录 all.json 本会话只拉一次：ASN补标与出口补记共用，失败清掉
+   * promise 下次打开面板可重试，本会话内靠各自checked/attempted节流。 */
+  var directoryPromise = null;
+  function fetchDirectory() {
+    if (!directoryPromise) {
+      directoryPromise = fetch(DIRECTORY_URL, { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .catch(function (e) { directoryPromise = null; throw e; });
+    }
+    return directoryPromise;
+  }
+  /* 存量出口补记：池中无出口证据的查目录，命中US单一出口写回缓存。
+   * 拉取失败静默返回0不挡面板；同会话每端点只试一次，查过没命中的
+   * 记checked 24小时不重复拉。返回新补记颗数，>0调用方重渲染。 */
+  var EXIT_CHECKED_KEY = 'pxsExitDirChecked', exitBackfillAttempted = {};
+  function ensureExitEvidence(endpoints) {
+    var checked = {};
+    try { checked = JSON.parse(localStorage.getItem(EXIT_CHECKED_KEY) || '{}') || {}; }
+    catch (e) { checked = {}; }
+    var now = Date.now();
+    var toFetch = planExitBackfill(endpoints, loadAiCache(), checked, now)
+      .filter(function (k) { return !exitBackfillAttempted[k]; });
+    if (!toFetch.length) return Promise.resolve(0);
+    toFetch.forEach(function (k) { exitBackfillAttempted[k] = 1; });
+    return fetchDirectory().then(function (data) {
+      var rows = directoryExitRows(data, toFetch, loadAiCache());
+      if (rows.length) {
+        try {
+          localStorage.setItem(AI_CACHE_KEY,
+            JSON.stringify(mergeExitEvidence(loadAiCache(), rows, Date.now())));
+        } catch (e) { /* 隐私模式/超额：徽标保持未测，不拦面板 */ }
+      }
+      toFetch.forEach(function (k) { checked[k] = now; });
+      var ckeys = Object.keys(checked);
+      if (ckeys.length > ASN_MAP_MAX) {
+        ckeys.sort(function (a, b) { return checked[b] - checked[a]; });
+        var keep = {};
+        ckeys.slice(0, ASN_MAP_MAX).forEach(function (k) { keep[k] = checked[k]; });
+        checked = keep;
+      }
+      try { localStorage.setItem(EXIT_CHECKED_KEY, JSON.stringify(checked)); }
+      catch (e) { /* 忽略 */ }
+      return rows.length;
+    }).catch(function () { return 0; });
+  }
   function ensureAsnForIps(ips) {
     var map = loadAsnMap();
     var missing = missingAsnIps(ips, map);
@@ -46567,8 +46667,7 @@
       return !(typeof checked[ip] === 'number' && now - checked[ip] < 24 * 3600 * 1000);
     });
     if (!toFetch.length) return Promise.resolve(map);
-    return fetch(DIRECTORY_URL, { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    return fetchDirectory()
       .then(function (data) {
         var entries = asnEntriesFromDirectory(data, toFetch, now);
         map = mergeAsnMap(map, entries);
@@ -47637,6 +47736,12 @@
           if (st) { var pe = parseEndpointKey(st.pin); if (pe) poolIps.push(pe.ip); }
           if (missingAsnIps(poolIps, asnMap0).length)
             ensureAsnForIps(poolIps).then(renderPinPool).catch(function () { });
+          /* 存量出口补记：无证据的查目录补徽标，失败静默不挡渲染 */
+          var poolEndpoints = parsePoolList(cfgValue);
+          if (st && poolEndpoints.indexOf(st.pin) === -1) poolEndpoints.push(st.pin);
+          ensureExitEvidence(poolEndpoints).then(function (n) {
+            if (n) renderPinPool(loadAsnMap());
+          }).catch(function () { });
         })
         .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '这个功能还用不了（Worker 还没更新）')); });
     }
