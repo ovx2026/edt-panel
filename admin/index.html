@@ -45863,12 +45863,14 @@
   /* 池视图：当前锁定 IP 单列标注，其余是备选池（备份）；曾被替换下的标注 sunk。
    * 住宅 ASN 标注与筛选行同口径：asnMap（筛选存下/目录补标）里有才标，
    * 没有标未知不编造。 */
-  function buildPoolView(raw, pinState, asnMap) {
+  function buildPoolView(raw, pinState, asnMap, aiCache) {
     var list = parsePoolList(raw), sunk = (pinState && pinState.sunk) || [];
     function rowFor(k, role) {
       var ep = parseEndpointKey(k);
       var e = ep && asnMap ? asnMap[ep.ip] : null;
+      var ev = aiCache ? exitEvidenceOf(aiCache[k]) : null;
       var v = ep ? annotateExit({ ip: ep.ip, port: ep.port, ok: true,
+        exitObserved: ev ? ev.exit : null, exitSource: ev ? (ev.source || '目录实测') : null,
         asn: e ? e.asn : null, asnOrg: e ? e.org : '' }) : null;
       return { endpoint: k, role: role, sunk: sunk.indexOf(k) !== -1,
         exitKind: v ? v.exitKind : 'unmeasured', exitQualified: v ? v.exitQualified : null,
@@ -46071,6 +46073,7 @@
         return checkPoolIps([ep], fetchFn).then(function (rows) {
           var v = aiVerdict(rows[0]);
           r.gateChecked = true; r.fullGate = v.full; r.gateDq = !v.full;
+          r.gateSites = rows[0].sites;
           r.gateNote = fullGateReason(rows[0]);
           if (v.full) passed++;
           done++;
@@ -46154,17 +46157,50 @@
           san: typeof x.san === 'boolean' ? x.san : null,
           tier: tiers[x.tier] ? x.tier : null });
       });
-      if (sites.length) out[ep] = { ts: ts, sites: sites };
+      var exit = normalizeExitEvidence(e.exit);
+      if (sites.length || exit) out[ep] = { ts: ts, sites: sites, exit: exit };
     });
     return out;
+  }
+  /* 出口证据（徽标记账 2026-12-24）：筛选预筛/检测接口已证出口形态的，
+   * 随验真结果一起记进同一缓存，池子徽标/筛选片计数才对得上。
+   * 只认三形态+合法 IP，来源截断；缓存不可信照旧白名单。 */
+  function normalizeExitEvidence(x) {
+    if (!x || typeof x !== 'object') return null;
+    var kinds = { 'single': 1, 'ipv6-exit': 1, 'nat-mismatch': 1 };
+    var exit = typeof x.exit === 'string' ? x.exit.trim().toLowerCase() : '';
+    if (!kinds[x.kind] || !validIp(exit)) return null;
+    return { kind: x.kind, exit: exit,
+      source: typeof x.source === 'string' ? x.source.slice(0, 20) : '' };
+  }
+  function exitEvidenceOf(entry) {
+    return entry ? normalizeExitEvidence(entry.exit) : null;
   }
   function mergeAiCheckCache(oldCache, rows, ts) {
     var out = normalizeAiCheckCache(oldCache, ts);
     (rows || []).forEach(function (r) {
-      if (r && parseEndpointKey(r.endpoint))
-        out[r.endpoint] = { ts: ts, sites: (r.sites || []).slice() };
+      if (!r || !parseEndpointKey(r.endpoint)) return;
+      var old = out[r.endpoint];
+      var exit = normalizeExitEvidence(r.exit) ||
+        normalizeExitEvidence({ kind: r.exitKind, exit: r.exitObserved, source: r.exitSource }) ||
+        (old ? old.exit : null);
+      var sites = (r.sites && r.sites.length) ? r.sites.slice() : (old ? old.sites : []);
+      if (sites.length || exit) out[r.endpoint] = { ts: ts, sites: sites, exit: exit };
     });
     return normalizeAiCheckCache(out, ts);
+  }
+  /* 筛选保存写回徽标缓存的行：验真五站结果（gateSites）+ 出口证据
+   * （预筛已证出口就是它自己的记 single）。没验真也没出口证据的不记，
+   * 不冒充。纯逻辑，保存成功后调用。 */
+  function cacheRowsFromScreenResults(list) {
+    return (list || []).map(function (r) {
+      if (!r || !r.ip) return null;
+      var exit = normalizeExitEvidence({ kind: r.exitKind, exit: r.exitObserved,
+        source: r.exitSource || (r.dirClientIp ? '目录实测' : '') });
+      var sites = (r.gateSites && r.gateSites.length) ? r.gateSites : [];
+      if (!sites.length && !exit) return null;
+      return { endpoint: r.ip + ':' + (r.port || 443), sites: sites, exit: exit };
+    }).filter(Boolean);
   }
   function aiCacheLabel(entry, now) {
     if (!entry || !entry.ts) return '';
@@ -46339,7 +46375,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     EXTRA_SOURCES: EXTRA_SOURCES, parseIpListText: parseIpListText,
     parseDohAnswers: parseDohAnswers, directoryExitState: directoryExitState,
@@ -47059,6 +47095,8 @@
             status.textContent = '保存失败，已回滚输入框，未改动线上配置。';
             return;
           }
+          /* 徽标记账：筛选验真+出口证据写回同一缓存，池子徽标/计数同步 */
+          saveAiCache(cacheRowsFromScreenResults(guard.list));
           var finish = function (pinNote) {
             applying = false; applyBtn.disabled = false;
             status.textContent = '已保存：' + targetValue + '。' + guardNote + pinNote +
@@ -47190,6 +47228,9 @@
             return;
           }
           if (out.verdict.full) line.className = 'main';
+          /* 徽标记账：一键验证结果写回同一缓存，池子徽标/计数同步 */
+          saveAiCache([{ endpoint: out.endpoint, sites: out.row.sites }]);
+          if (rerenderPool) rerenderPool();
           head.textContent = '固定 IP：' + out.endpoint + '（' + out.verdict.label + '）';
           detail.textContent = out.lines.join(' · ') + '。' + out.summary;
         });
@@ -47223,6 +47264,7 @@
         .finally(function () { landingBtn.disabled = false; });
     };
     var currentPoolRaw = '', currentPinKey2 = null, currentPinVerified = false;
+    var rerenderPool = null;
     exitInput.addEventListener('input', function () {
       exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '先等固定 IP 读出来再判断。';
     });
@@ -47258,7 +47300,7 @@
       if (aiChecking) return;
       var endpoints = parsePoolList(currentPoolRaw);
       var cache = loadAiCache(), now = Date.now();
-      var rows = endpoints.filter(function (ep) { return cache[ep]; })
+      var rows = endpoints.filter(function (ep) { return cache[ep] && cache[ep].sites.length; })
         .map(function (ep) {
           var av = asnLabelForEndpoint(ep, asnMap || loadAsnMap());
           return { endpoint: ep, sites: cache[ep].sites, ts: cache[ep].ts,
@@ -47343,7 +47385,13 @@
         });
       });
       function finishRows(rows) {
-        if (rows.length) saveAiCache(rows);
+        var exitRows = Object.keys(rowEls).map(function (ep) {
+          var ui = rowEls[ep], val = ui.exitIn.value.trim().toLowerCase();
+          return (ui.gate && ['single', 'ipv6-exit', 'nat-mismatch'].indexOf(ui.gate.kind) !== -1 && val)
+            ? { endpoint: ep, sites: [], exit: { kind: ui.gate.kind, exit: val, source: '实测输入' } }
+            : null;
+        }).filter(Boolean);
+        if (rows.length || exitRows.length) { saveAiCache(rows.concat(exitRows)); if (rerenderPool) rerenderPool(); }
         /* 真全通才推荐：5/5 且 SAN 全匹配；握手 5/5 单列警告不推荐 */
         var full = rows.filter(function (r) { return aiVerdict(r).full && rowEls[r.endpoint].gate.allowed; });
         var handshakeFull = rows.filter(function (r) {
@@ -47470,15 +47518,21 @@
             if (st) {
               var pinGate = canPin(st.pin);
               var pinAsn = asnLabelForEndpoint(st.pin, asnMap);
-              pinMain.appendChild(badgeBox({ isCurrent: true, exitKind: pinGate.kind,
+              var pinEv = exitEvidenceOf(loadAiCache()[st.pin]);
+              var pinEp = parseEndpointKey(st.pin);
+              var pinExitLabel = pinEv && pinEp
+                ? classifyCandidateExit(pinEp.ip, pinEv.exit, pinEv.source || '目录实测').label
+                : pinGate.label;
+              pinMain.appendChild(badgeBox({ isCurrent: true,
+                exitKind: pinEv ? pinEv.kind : pinGate.kind,
                 asnKind: pinAsn.kind, verified: st.verified, pending: st.pending }));
               pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验通' : '先用着·还没验通') + ' · ' + (st.pending ? '还没保存好' : '已保存') +
-                ' · ' + (pinGate.allowed ? pinGate.label : pinGate.label + '，请换一颗出口稳的设为固定 IP') +
+                ' · ' + (pinGate.allowed ? pinExitLabel : pinGate.label + '，请换一颗出口稳的设为固定 IP') +
                 ' · ' + pinAsn.label));
             }
             poolBox.innerHTML = '';
             var aiCache = loadAiCache(), cacheNow = Date.now();
-            var poolRows = buildPoolView(cfgValue, st, asnMap);
+            var poolRows = buildPoolView(cfgValue, st, asnMap, aiCache);
             var poolBadgeRowOf = function (r) {
               var c = aiCache[r.endpoint];
               return { role: r.role, isCurrent: r.role.indexOf('现在用的固定 IP') === 0,
@@ -47575,6 +47629,7 @@
             renderCachedAi(asnMap);
           }
           var asnMap0 = loadAsnMap();
+          rerenderPool = function () { renderPinPool(loadAsnMap()); };
           renderPinPool(asnMap0);
           var poolIps = parsePoolList(cfgValue).map(function (k) {
             var e = parseEndpointKey(k); return e ? e.ip : null;
