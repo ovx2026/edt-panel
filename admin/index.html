@@ -45113,7 +45113,8 @@
  * IP/地址族，不假装能测。外部 API 出口字段语义未核实：只作淘汰与排序
  * 参考，单一出口最终以真机刷 IP 检测站多次不变为准，界面明说。
  * 逻辑与 EDT 原生一致避封控：筛选在浏览器跑，验证走外部检测 API，
- * 结果写回面板 ProxyIP 字段；筛选零批量拨测。逐IP全通检测为手动单次：
+ * 结果写回面板 ProxyIP 字段；筛选零批量拨测。备选池每行可直接设为锁定
+ * （不用先全池检测，setpin 服务端复核探针、不过降级暂定）。逐IP全通检测为手动单次：
  * 面板串行调 Worker /admin/checkip（单IP单目标、限速、TLS探针读证书 SAN 判匹配，
  * Google SNI+SAN 标全转发档；SAN 不验证书链，出口是不是锁定 IP 本身仍测不了；
  * 全通须 5/5 且 SAN 全匹配，仅握手不算全通，Gemini/Google 仅握手单独
@@ -45126,7 +45127,8 @@
  * 同一单一出口档内住宅优先排序、取样先保住宅候选；名单可能漏/误，
  * 不在名单不淘汰，无 ASN 标未知不编造。标注全面板统一：筛选行、当前
  * 锁定、备选池备份行、逐IP全通检测行都带；ASN 随筛选候选存本浏览器
- * localStorage 映射（pxsAsnMap，注明来源），池里已有 IP 缺映射时查
+ * localStorage 映射（pxsAsnMap，注明来源）；逐IP检测结果按端点缓存
+ * localStorage（pxsAiCheckCache，带检测时间戳，>1 小时标旧，刷新不丢）。池里已有 IP 缺映射时查
  * 公共目录 meta 补标（24 小时内查过不重复拉目录），查不到标未知。 */
 (function (global) {
   'use strict';
@@ -45769,6 +45771,63 @@
     if (vb.sanOkCount !== va.sanOkCount) return vb.sanOkCount - va.sanOkCount;
     return vb.okCount - va.okCount;
   }
+  /* 逐IP检测结果缓存（本浏览器 localStorage pxsAiCheckCache）：按端点存
+   * {ts, sites}，刷新面板不丢、上次结果带检测时间，>1 小时标旧重测为准。
+   * 缓存不可信：端点/站名/档位白名单、note 截断、未来时间戳丢弃、封顶 64 端点。 */
+  var AI_CACHE_KEY = 'pxsAiCheckCache', AI_CACHE_STALE_MS = 3600000;
+  function normalizeAiCheckCache(raw, now) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    var names = {}; AI_TARGETS.forEach(function (t) { names[t.name] = t.host; });
+    var tiers = { '全转发档': 1, 'SAN匹配': 1, '仅握手': 1 };
+    Object.keys(raw).slice(0, 64).forEach(function (ep) {
+      var e = raw[ep];
+      if (!parseEndpointKey(ep) || !e || typeof e !== 'object') return;
+      var ts = typeof e.ts === 'number' && isFinite(e.ts) ? e.ts : 0;
+      if (!ts || (now && ts > now + 300000)) return;
+      var seen = {}, sites = [];
+      (Array.isArray(e.sites) ? e.sites : []).forEach(function (x) {
+        if (!x || !names[x.name] || seen[x.name]) return;
+        seen[x.name] = 1;
+        sites.push({ name: x.name, host: names[x.name], ok: x.ok === true,
+          ms: typeof x.ms === 'number' && isFinite(x.ms) && x.ms >= 0 ? Math.round(x.ms) : null,
+          note: typeof x.note === 'string' ? x.note.slice(0, 60) : '',
+          san: typeof x.san === 'boolean' ? x.san : null,
+          tier: tiers[x.tier] ? x.tier : null });
+      });
+      if (sites.length) out[ep] = { ts: ts, sites: sites };
+    });
+    return out;
+  }
+  function mergeAiCheckCache(oldCache, rows, ts) {
+    var out = normalizeAiCheckCache(oldCache, ts);
+    (rows || []).forEach(function (r) {
+      if (r && parseEndpointKey(r.endpoint))
+        out[r.endpoint] = { ts: ts, sites: (r.sites || []).slice() };
+    });
+    return normalizeAiCheckCache(out, ts);
+  }
+  function aiCacheLabel(entry, now) {
+    if (!entry || !entry.ts) return '';
+    var d = new Date(entry.ts);
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var when = pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var stale = now && now - entry.ts > AI_CACHE_STALE_MS;
+    return '上次检测 ' + when + (stale ? ' · 结果已旧（>1小时），重测为准' : '');
+  }
+  function aiCacheStale(entry, now) {
+    return !!(entry && entry.ts && now && now - entry.ts > AI_CACHE_STALE_MS);
+  }
+  /* 备选池行设锁定按钮状态：点一颗换一颗，不用先全池检测；当前锁定
+   * 禁用、已证不合格淘汰禁用，其余可设（setpin 服务端复核探针，
+   * 不过降级暂定·未验通，文案在 setPin 回报里明说）。 */
+  function pinButtonState(endpoint, isCurrent) {
+    if (isCurrent) return { disabled: true, label: '当前锁定' };
+    var gate = canPin(endpoint);
+    if (!gate.allowed) return { disabled: true, label: '淘汰·不可设锁定' };
+    return { disabled: false, label: '设为锁定 IP' };
+  }
   /* 出口核实判据（真机证据 2026-12-23：锁定 IPv4、出口却是同机双栈 IPv6，
    * 国家对但 IP 没锁住）：把 IP 检测站看到的出口与当前锁定 IP 对照分三形态——
    * locked=单一出口，出口就是锁定 IP（多次不变才算锁住）；ipv6-exit=锁定是
@@ -45884,7 +45943,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
     filterCandidates: filterCandidates, sortResults: sortResults,
     buildFieldValue: buildFieldValue, parseCheckResponse: parseCheckResponse,
     verifyAll: verifyAll, validIp: validIp, buildCheckTarget: buildCheckTarget,
@@ -45999,6 +46058,17 @@
    * 查公共目录 meta 补标。目录查过没找到的 IP 记 checked 时间戳，
    * 24 小时内不重复拉目录（目录每日更新）；查不到标 ASN未知不编造。 */
   var ASN_MAP_KEY = 'pxsAsnMap', ASN_CHECKED_KEY = 'pxsAsnDirChecked';
+  function loadAiCache() {
+    try { return normalizeAiCheckCache(JSON.parse(localStorage.getItem(AI_CACHE_KEY) || '{}'), Date.now()); }
+    catch (e) { return {}; }
+  }
+  function saveAiCache(rows) {
+    try {
+      var merged = mergeAiCheckCache(loadAiCache(), rows, Date.now());
+      localStorage.setItem(AI_CACHE_KEY, JSON.stringify(merged));
+      return merged;
+    } catch (e) { return loadAiCache(); }
+  }
   function loadAsnMap() {
     try { return normalizeAsnMap(JSON.parse(localStorage.getItem(ASN_MAP_KEY) || '{}')); }
     catch (e) { return {}; }
@@ -46366,6 +46436,7 @@
     var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐IP AI全通检测'); aiBtn.type = 'button';
     var aiNote = el('span', 'pxs-note', '第一标准单一出口：已知不合格（IPv6出口/NAT池跳变）先淘汰、跳过检测且不可设为锁定；其余再测 x/5 与 SAN。手动单次：逐个IP串行测五站（Worker真拨TLS探针读证书SAN、限速），非批量筛选、不自动跑。Google站SAN匹配标全转发档（SAN不验证书链）；全通须 5/5 且 SAN 全匹配，仅握手不算全通——Gemini/Google 仅握手是握手通≠能用、地区可能被拒（真机实证），不作全通推荐；x/5与档位都测不了出口是不是锁定IP本身、也测不了出口地址族——每行填出口实测值当场判，未实测设锁定后刷 IP 检测站核对出口=它本身且多次不变，不合格换一颗。每行另带住宅 ASN 标签（与筛选/备选池同口径，ASN 存本浏览器映射、缺失查公共目录补标，查不到标未知，名单参考不淘汰）。');
     aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
+    var aiCacheNote = el('span', 'pxs-note', ''); wrap.appendChild(aiCacheNote);
     var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
     var exitRow = el('div', 'pxs-row'); exitRow.style.marginTop = '10px';
     var exitInput = el('input', 'pxs-input-wide'); exitInput.style.marginTop = '0';
@@ -46429,16 +46500,63 @@
         if (r.redirected || ct.indexOf('json') === -1) throw new Error('会话过期');
         return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; });
       }).then(function (d) {
-        aiNote.textContent = '已设为锁定 IP：' + ep + (verified && !d.verified ? '（服务端复核未过，已验标记降为暂定）' : '') + '。' + gate.label + '。更新订阅后刷 IP 检测站核对出口就是它本身且多次不变。';
+        aiNote.textContent = '已设为锁定 IP：' + ep + (d.verified ? '（服务端复核探针已验通）' : '（服务端复核探针未过，降级暂定·未验通）') + '。' + gate.label + '。更新订阅后刷 IP 检测站核对出口就是它本身且多次不变。';
         if (global.__pxsRefreshPin) global.__pxsRefreshPin(currentPoolRaw);
       }).catch(function (e) {
         aiNote.textContent = '设锁定失败（' + e.message + '），未改动锁定记录。';
       }).finally(function () { btn.disabled = !canPin(ep, userObserved).allowed; });
     }
+    var aiChecking = false;
+    function sitesTextOf(row) {
+      return row.sites.map(function (x) {
+        return x.name + (x.ok ? ' \u2713' + x.ms + 'ms' + (x.tier === '全转发档' ? '(全转发档)' : (x.san === true ? '(SAN)' : (x.san === false ? '(仅握手)' : '')))
+          : ' \u2717' + (x.note || ''));
+      }).join(' · ');
+    }
+    /* 刷新面板恢复上次逐IP检测结果（localStorage 缓存）：带检测时间，
+     * >1 小时标旧且设锁定不再带 verified（服务端复核探针把关）。 */
+    function renderCachedAi(asnMap) {
+      if (aiChecking) return;
+      var endpoints = parsePoolList(currentPoolRaw);
+      var cache = loadAiCache(), now = Date.now();
+      var rows = endpoints.filter(function (ep) { return cache[ep]; })
+        .map(function (ep) {
+          var av = asnLabelForEndpoint(ep, asnMap || loadAsnMap());
+          return { endpoint: ep, sites: cache[ep].sites, ts: cache[ep].ts,
+            okCount: cache[ep].sites.filter(function (x) { return x.ok; }).length,
+            asnLabel: av.label };
+        });
+      aiBox.innerHTML = '';
+      if (!rows.length) { aiCacheNote.textContent = ''; return; }
+      var staleCount = rows.filter(function (r) { return aiCacheStale(r, now); }).length;
+      aiCacheNote.textContent = '已恢复上次逐IP检测结果 ' + rows.length + ' 颗（本浏览器缓存，刷新不丢）' +
+        (staleCount ? '，其中 ' + staleCount + ' 颗结果已旧（>1小时），重测为准' : '') + '。';
+      rows.forEach(function (r) {
+        var gate = canPin(r.endpoint), v = aiVerdict(r), tier = summarizeTier(r);
+        var line = el('div'); line.style.flexDirection = 'column'; line.style.alignItems = 'stretch';
+        if (v.full && gate.allowed && !aiCacheStale(r, now)) line.className = 'main';
+        var head = el('div'); head.style.display = 'flex'; head.style.justifyContent = 'space-between'; head.style.gap = '8px';
+        head.appendChild(el('span', '', r.endpoint));
+        head.appendChild(el('span', 'pxs-note', v.label + (tier === '全转发档' ? ' · 全转发档' : '')));
+        var detail = el('span', 'pxs-note', gate.label + ' · ' + r.asnLabel + ' · ' + sitesTextOf(r) +
+          (v.warning ? ' · ' + v.warning : '') + ' · ' + aiCacheLabel(r, now));
+        var pinBtn = el('button', 'pxs-btn pxs-btn-ghost',
+          !gate.allowed ? '淘汰·不可设锁定'
+            : (v.full ? '设为锁定 IP（全通）'
+              : (v.allOk ? '设为锁定 IP（握手5/5·非全通）' : '设为锁定 IP')));
+        pinBtn.type = 'button'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
+        pinBtn.disabled = !gate.allowed;
+        pinBtn.onclick = function () {
+          setPin(r.endpoint, v.full && !aiCacheStale(r, Date.now()), pinBtn);
+        };
+        line.appendChild(head); line.appendChild(detail); line.appendChild(pinBtn);
+        aiBox.appendChild(line);
+      });
+    }
     aiBtn.onclick = function () {
       var endpoints = parsePoolList(currentPoolRaw);
       if (!endpoints.length) { aiNote.textContent = '池里还没有IP：先筛选写回或手动填列表保存后再测。'; return; }
-      aiBtn.disabled = true; aiBox.innerHTML = '';
+      aiChecking = true; aiBtn.disabled = true; aiBox.innerHTML = ''; aiCacheNote.textContent = '';
       aiNote.textContent = '补住宅 ASN 标注中（映射缺失查公共目录）…';
       var poolIps = endpoints.map(function (k) {
         var e = parseEndpointKey(k); return e ? e.ip : null;
@@ -46479,6 +46597,7 @@
         });
       });
       function finishRows(rows) {
+        if (rows.length) saveAiCache(rows);
         /* 真全通才推荐：5/5 且 SAN 全匹配；握手 5/5 单列警告不推荐 */
         var full = rows.filter(function (r) { return aiVerdict(r).full && rowEls[r.endpoint].gate.allowed; });
         var handshakeFull = rows.filter(function (r) {
@@ -46537,7 +46656,7 @@
               handshakeFull.map(function (r) { return r.endpoint; }).join('、') +
               '——Gemini/Google 仅握手时握手通≠能用，地区可能被拒，不作全通推荐。' : '');
       }
-      if (!toTest.length) { finishRows([]); aiBtn.disabled = false; return; }
+      if (!toTest.length) { finishRows([]); aiChecking = false; aiBtn.disabled = false; return; }
       aiNote.textContent = '串行检测中 0/' + (toTest.length * AI_TARGETS.length) + '（单IP单目标限速，耐心等）' +
         (skipped.length ? '；淘汰跳过 ' + skipped.length + ' 个' : '') + '…';
       checkPoolIps(toTest, checkOneIp, function (done, total, row) {
@@ -46557,7 +46676,7 @@
           (verdict.warning ? ' · ' + verdict.warning : '');
       }, asnMap).then(finishRows).catch(function (e) {
         aiNote.textContent = '检测中断（' + e.message + '）。';
-      }).finally(function () { aiBtn.disabled = false; });
+      }).finally(function () { aiChecking = false; aiBtn.disabled = false; });
       }
     };
     var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
@@ -46601,12 +46720,29 @@
                 ' · ' + asnLabelForEndpoint(st.pin, asnMap).label));
             }
             poolBox.innerHTML = '';
+            var aiCache = loadAiCache(), cacheNow = Date.now();
             buildPoolView(cfgValue, st, asnMap).forEach(function (r) {
-              var line = el('div', r.role.indexOf('当前锁定') === 0 ? 'main' : '');
+              var isCurrent = r.role.indexOf('当前锁定') === 0;
+              var line = el('div', isCurrent ? 'main' : '');
+              line.style.flexWrap = 'wrap'; line.style.alignItems = 'center';
               line.appendChild(el('span', '', r.endpoint));
-              line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 曾被替换下' : '')));
+              var cached = aiCache[r.endpoint];
+              var cacheText = cached
+                ? ' · ' + aiVerdict({ sites: cached.sites }).label + ' · ' + aiCacheLabel(cached, cacheNow) : '';
+              line.appendChild(el('span', 'pxs-note', r.role + ' · ' + r.exitLabel + ' · ' + r.asnLabel + (r.sunk ? ' · 曾被替换下' : '') + cacheText));
+              /* 备选每行直接设锁定：点一颗换一颗，不用先全池检测；
+               * setpin 服务端复核探针，不过降级暂定·未验通（回报明说） */
+              var bs = pinButtonState(r.endpoint, isCurrent);
+              var rowPinBtn = el('button', 'pxs-btn pxs-btn-ghost', bs.label);
+              rowPinBtn.type = 'button'; rowPinBtn.disabled = bs.disabled;
+              rowPinBtn.style.padding = '6px 14px'; rowPinBtn.style.flex = 'none';
+              rowPinBtn.title = bs.disabled ? bs.label
+                : '直接设为锁定 IP，不用先跑全池检测；服务端复核探针，不过降级暂定·未验通';
+              rowPinBtn.onclick = function () { setPin(r.endpoint, false, rowPinBtn); };
+              line.appendChild(rowPinBtn);
               poolBox.appendChild(line);
             });
+            renderCachedAi(asnMap);
           }
           var asnMap0 = loadAsnMap();
           renderPinPool(asnMap0);
