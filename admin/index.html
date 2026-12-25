@@ -46618,9 +46618,10 @@
     '.pxs-status{min-height:20px;line-height:1.6;color:#475569;margin:12px 0 4px}',
     '.pxs-item{display:flex;gap:10px;padding:10px 12px;align-items:center;border:1.5px solid #eef2f7;border-radius:14px;margin-top:8px;cursor:pointer;box-sizing:border-box}',
     '.pxs-item input[type=checkbox]{width:20px!important;height:20px!important;flex:none!important;accent-color:#f97316;margin:0}',
-    /* 名单区在 .form-group 内，全局 input 样式 width:100%+appearance:none 会把
-     * 无类 checkbox 拉成整行空框（2026-12-25 真机截图）；显式定尺寸恢复原生勾选框 */
-    '.pxs-check-row{display:flex;gap:10px;align-items:center;padding:10px 12px;margin:8px 0 0;cursor:pointer;box-sizing:border-box;border:1px solid rgba(100,116,139,.22);border-radius:12px;background:rgba(100,116,139,.04);font-size:14px;line-height:1.5}',
+    /* 名单区在 .form-group 内：全局 input width:100%+appearance:none 拉满 checkbox，
+     * 且 .form-group label{display:block} 特异性(0,1,1)压过 .pxs-check-row(0,1,0)，
+     * 框被顶成单独一行（2026-12-25 预览截图）；label. 前缀+!important 夺回 flex 行 */
+    'label.pxs-check-row{display:flex!important;gap:10px;align-items:center;padding:10px 12px;margin:8px 0 0!important;cursor:pointer;box-sizing:border-box;border:1px solid rgba(100,116,139,.22);border-radius:12px;background:rgba(100,116,139,.04);font-size:14px;line-height:1.5}',
     '.pxs-check-row.on{border-color:rgba(249,115,22,.55);background:rgba(249,115,22,.08)}',
     /* 复选框与两行文字垂直居中（2026-12-25 预览截图：框贴顶不好看） */
     '.pxs-check{width:20px!important;height:20px!important;flex:none!important;align-self:center;padding:0!important;margin:0!important;accent-color:#f97316;appearance:auto!important;-webkit-appearance:auto!important;cursor:pointer}',
@@ -46629,7 +46630,8 @@
     '.pxs-group-name{flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--text-primary,#1e293b)}',
     '.pxs-group-tag{flex:none;white-space:nowrap;display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(100,116,139,.14);color:var(--text-secondary,#64748b)}',
     '.pxs-check-row.on .pxs-group-tag{background:rgba(249,115,22,.16);color:#c2410c}',
-    '.pxs-group-domains{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:var(--text-secondary,#64748b);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}',
+    '.pxs-group-domains{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:var(--text-secondary,#64748b);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:normal}',
+    '.pxs-domain{display:inline-block;margin-right:10px;white-space:nowrap}',
     '.pxs-group-warn{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:#c2410c}',
     '.pxs-custom-row{display:flex;gap:8px;align-items:center;padding:8px 12px;margin-top:8px;border:1px solid rgba(100,116,139,.22);border-radius:12px;background:rgba(100,116,139,.04);box-sizing:border-box}',
     '.pxs-custom-row .pxs-mono{flex:1;min-width:0;font-size:13px;word-break:break-all}',
@@ -48338,7 +48340,9 @@
         groupHead.appendChild(el('span', 'pxs-group-name', g.name));
         groupHead.appendChild(el('span', 'pxs-group-tag', g.builtin ? '默认开' : '默认关'));
         textSpan.appendChild(groupHead);
-        textSpan.appendChild(el('span', 'pxs-group-domains', g.domains.join('  ')));
+        var domSpan = el('span', 'pxs-group-domains');
+        g.domains.forEach(function (d) { domSpan.appendChild(el('span', 'pxs-domain', d)); });
+        textSpan.appendChild(domSpan);
         if (g.wide && on) textSpan.appendChild(el('span', 'pxs-group-warn', '⚠ 宽域名已开：连接量大，固定 IP 负担和僵死风险都会上去'));
         row.appendChild(textSpan);
         body.appendChild(row);
