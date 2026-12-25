@@ -46618,6 +46618,11 @@
     '.pxs-status{min-height:20px;line-height:1.6;color:#475569;margin:12px 0 4px}',
     '.pxs-item{display:flex;gap:10px;padding:10px 12px;align-items:center;border:1.5px solid #eef2f7;border-radius:14px;margin-top:8px;cursor:pointer;box-sizing:border-box}',
     '.pxs-item input[type=checkbox]{width:20px!important;height:20px!important;flex:none!important;accent-color:#f97316;margin:0}',
+    /* 名单区在 .form-group 内，全局 input 样式 width:100%+appearance:none 会把
+     * 无类 checkbox 拉成整行空框（2026-12-25 真机截图）；显式定尺寸恢复原生勾选框 */
+    '.pxs-check-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer;box-sizing:border-box}',
+    '.pxs-check{width:22px!important;height:22px!important;flex:none!important;padding:0!important;margin:2px 0 0!important;accent-color:#f97316;appearance:auto!important;-webkit-appearance:auto!important;cursor:pointer}',
+    '.pxs-check-text{flex:1;min-width:0;line-height:1.6;word-break:break-word}',
     '.pxs-item.off{opacity:.45}',
     '.pxs-apply{width:100%;margin-top:16px;padding:13px;border-radius:14px}',
     '.pxs-switch-wrap{margin-top:12px;display:flex;flex-direction:column;gap:10px}',
@@ -46902,7 +46907,7 @@
     box.appendChild(modeTitle);
     SCREEN_MODES.forEach(function (m) {
       var rowM = el('div', 'pxs-row');
-      var radio = el('input'); radio.type = 'radio'; radio.name = 'proxyipScreenMode';
+      var radio = el('input', 'pxs-check'); radio.type = 'radio'; radio.name = 'proxyipScreenMode';
       radio.id = 'proxyipScreenMode-' + m.key; radio.value = m.key;
       radio.checked = screenMode === m.key;
       var lab = el('label', '', m.label + (m.key === 'res-full' ? '（默认）' : ''));
@@ -48033,8 +48038,8 @@
         '配置里的名单字段损坏，当前按内置默认名单走。保存一次即可修复。'));
       AI_LIST_GROUPS.forEach(function (g) {
         var on = g.domains.every(function (d) { return state.effective.indexOf(d) >= 0; });
-        var row = el('div', 'pxs-row');
-        var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on;
+        var row = el('label', 'pxs-check-row');
+        var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'pxs-check'; cb.checked = on;
         cb.onchange = function () {
           g.domains.forEach(function (d) {
             if (cb.checked) {
@@ -48048,9 +48053,10 @@
           render();
         };
         row.appendChild(cb);
-        row.appendChild(el('span', '', g.name + '：' + g.domains.join('、') +
-          (g.builtin ? '（内置默认）' : '（默认不进，勾上才走）')));
-        if (g.wide && on) row.appendChild(el('span', '', '⚠ 宽域名已开：这类域名连接量大，固定 IP 负担和僵死风险都会上去'));
+        var textSpan = el('span', 'pxs-check-text', g.name + '：' + g.domains.join('、') +
+          (g.builtin ? '（内置默认）' : '（默认不进，勾上才走）'));
+        if (g.wide && on) textSpan.appendChild(el('span', '', ' ⚠ 宽域名已开：这类域名连接量大，固定 IP 负担和僵死风险都会上去'));
+        row.appendChild(textSpan);
         body.appendChild(row);
       });
       var custom = state.add.filter(function (d) {
