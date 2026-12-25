@@ -19434,7 +19434,7 @@
 			</div>
 
 			<!-- 模块4: 反代落地设置 -->
-			<div class="module collapsed advanced-module">
+			<div class="module advanced-module">
 				<div class="module-title" onclick="toggleModule(this)">
 					<span class="module-icon module-icon--cdn" aria-hidden="true">
 						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -19445,7 +19445,7 @@
 							<path d="M10.7 13.6 12.5 15.4 14.3 13.6" />
 						</svg>
 					</span>
-					<span class="module-label">Cloudflare CDN 访问设置</span>
+					<span class="module-label">固定出口与 AI 名单</span>
 					<svg class="collapse-icon" viewBox="0 0 24 24">
 						<path d="M7 10l5 5 5-5z" />
 					</svg>
@@ -46652,7 +46652,12 @@
     '.pxs-filters{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px;box-sizing:border-box}',
     '.pxs-chip{appearance:none;min-height:36px;padding:6px 12px;border-radius:999px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:12px;font-weight:600;cursor:pointer;box-sizing:border-box}',
     '.pxs-chip.active{background:linear-gradient(135deg,#ff9a3d,#f97316);border-color:#f97316;color:#fff}',
-    '.pxs-chip:disabled{opacity:.4;cursor:not-allowed}'
+    '.pxs-chip:disabled{opacity:.4;cursor:not-allowed}',
+    '.pxs-block{margin-top:18px}',
+    '.pxs-block-title{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}',
+    '.pxs-block-title b{font-size:15px;color:#1e293b}',
+    '.pxs-save-tag{font-size:11px;color:#9a3412;background:#ffedd5;border:1px solid #fed7aa;border-radius:999px;padding:2px 8px;font-weight:600}',
+    '.pxs-tools summary{cursor:pointer;color:#475569;font-size:13px;padding:6px 0}'
   ].join('');
   function injectCss() {
     if (document.getElementById('pxsStyle')) return;
@@ -47407,6 +47412,28 @@
     injectCss();
     if (document.getElementById('proxyipPinSwitch')) return;
     var wrap = el('div', 'pxs-switch-wrap'); wrap.id = 'proxyipSwitchWrap';
+    /* 第一期只重排显示：六块路标+标题标保存方式，控件/事件/保存接口原样，
+     * 只是 append 到不同块容器；③AI名单由 mountAiList 插到④之前。 */
+    function makeBlock(title, tag) {
+      var b = el('div', 'pxs-block');
+      var h = el('div', 'pxs-block-title');
+      h.appendChild(el('b', '', title));
+      if (tag) h.appendChild(el('span', 'pxs-save-tag', tag));
+      b.appendChild(h); wrap.appendChild(b); return b;
+    }
+    var statusBlock = makeBlock('① 现在状态', '只看，不用保存');
+    var scopeBlock = makeBlock('② 先走范围与开关', '点选自动保存');
+    var poolBlock = makeBlock('④ 备选池（备份）', '设为固定 IP / 删除即时生效');
+    poolBlock.id = 'proxyipPoolBlock';
+    var screenBtn0 = document.getElementById('proxyipScreenBtn');
+    if (screenBtn0) poolBlock.appendChild(screenBtn0);
+    var toolsBlock = makeBlock('⑤ 工具', '点开再用');
+    var toolsDetails = el('details', 'pxs-tools');
+    toolsDetails.appendChild(el('summary', '', '出口核对 / 查落地出口（低频，点开）'));
+    toolsBlock.appendChild(toolsDetails);
+    var advBlock = makeBlock('⑥ 高级（上游原有）', '改完点模块保存键');
+    advBlock.appendChild(el('span', 'pxs-note',
+      '自动获取、代理协议、全局代理、路径模板这些上游原有项在本模块上方，平时不用动；手动填池子的 PROXYIP 输入框也在上方，填完点模块底部的保存键。'));
     function makeSwitch(id, label, hint) {
       var line = el('div', 'pxs-switch');
       var btn = el('button', 'pxs-toggle'); btn.type = 'button'; btn.id = id;
@@ -47414,7 +47441,7 @@
       btn.setAttribute('aria-label', label); btn.disabled = true;
       var text = el('div'); text.appendChild(el('b', '', label));
       text.appendChild(el('small', '', hint));
-      line.appendChild(btn); line.appendChild(text); wrap.appendChild(line);
+      line.appendChild(btn); line.appendChild(text); scopeBlock.appendChild(line);
       return { btn: btn, line: line, hint: text.children[1],
         get checked() { return btn.getAttribute('aria-checked') === 'true'; },
         set checked(v) { btn.setAttribute('aria-checked', v ? 'true' : 'false'); },
@@ -47430,7 +47457,7 @@
       var line = el('div', 'pxs-switch'); line.id = 'proxyipScopeLine'; line.style.display = 'none';
       var text = el('div');
       text.appendChild(el('b', '', '先走固定出口的范围'));
-      text.appendChild(el('small', '', '关：先直接连，连不上才用池子里的。AI 网站先走：只有 ChatGPT、Claude、Gemini 这类 AI 网站先走固定美国 IP，平时上网直接连。日常全部先走：所有网站都先走固定 IP，出口不跳，但每条连接都拨那颗 IP。固定 IP 坏了换备份顶上，备份也坏就直接连。'));
+      text.appendChild(el('small', '', '关：先直接连，连不上才用池子里的。AI 网站先走：只有 ChatGPT、Claude、Gemini 这类 AI 网站先走固定美国 IP，平时上网直接连。日常全部先走：所有网站都先走固定 IP，出口不跳，但每条连接都拨那颗 IP。'));
       var row = el('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
       var opts = [['关', '关'], ['AI网站', 'AI 网站先走固定出口'], ['日常全部', '日常全部先走固定出口']];
       var btns = opts.map(function (o) {
@@ -47439,7 +47466,7 @@
         b.style.cssText = 'border:1.5px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer';
         row.appendChild(b); return b;
       });
-      text.appendChild(row); line.appendChild(text); wrap.appendChild(line);
+      text.appendChild(row); line.appendChild(text); scopeBlock.appendChild(line);
       var cur = '关';
       function paint() { btns.forEach(function (b) {
         var on = b.dataset.scope === cur;
@@ -47459,28 +47486,30 @@
       '开：某个网站拒绝这颗固定 IP，只这一次改走备份，固定 IP 不换——一个网站不喜欢它，不代表它坏了。真连不上才换。关：被拒绝就算它坏了，马上换备份，旧的放到最后。');
     var aaaaBlock = makeSwitch('proxyipAaaaBlockSwitch', '堵住 IPv6 出口（默认开）',
       '开：不让手机走 IPv6 出口，逼它走固定 IP 那条路，免得出口偷偷变成 IPv6、AI 不认。管不了转发 IP 自己从 IPv6 出去，那种靠筛选淘汰。关：恢复 IPv6。');
+    [scopeCtl.line, daily.line, pin.line, alertKeep.line, aaaaBlock.line]
+      .forEach(function (n) { scopeBlock.appendChild(n); });
     var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
     pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
     var pinMain = el('div'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
-    wrap.appendChild(pinBox);
-    var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; wrap.appendChild(poolFilterBox);
-    var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; wrap.appendChild(poolBox);
+    statusBlock.appendChild(pinBox);
+    var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; poolBlock.appendChild(poolFilterBox);
+    var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; poolBlock.appendChild(poolBox);
     var poolFilter = 'all';
     var aiRow = el('div', 'pxs-row'); aiRow.style.marginTop = '10px';
     var aiBtn = el('button', 'pxs-btn pxs-btn-ghost', '逐个测 AI 能不能用'); aiBtn.type = 'button';
     var aiNote = el('span', 'pxs-note', '出口会变的、走 IPv6 出口的，先淘汰，不测也不能设成固定 IP。其余逐个测 ChatGPT、Claude、Gemini、Google、X 五个站能不能真用上：点一次测一轮，一个一个慢慢测，不自动跑。五站都真通才算全通；只是连上了门、证书对不上，不算——Gemini/Google 这样时可能报地区不能用（真机试过）。这个检测测不出出口是不是它自己，要自己刷 IP 检测站看，多次不变才算数。每行还标了是不是住宅宽带，查不到标未知，只作参考。');
-    aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); wrap.appendChild(aiRow);
-    var aiCacheNote = el('span', 'pxs-note', ''); wrap.appendChild(aiCacheNote);
-    var aiBox = el('div', 'pxs-pool'); wrap.appendChild(aiBox);
+    aiRow.appendChild(aiBtn); aiRow.appendChild(aiNote); poolBlock.appendChild(aiRow);
+    var aiCacheNote = el('span', 'pxs-note', ''); poolBlock.appendChild(aiCacheNote);
+    var aiBox = el('div', 'pxs-pool'); poolBlock.appendChild(aiBox);
     var exitRow = el('div', 'pxs-row'); exitRow.style.marginTop = '10px';
     var exitInput = el('input', 'pxs-input-wide'); exitInput.style.marginTop = '0';
     exitInput.placeholder = '出口核对：填 IP 检测站看到的出口（如 2600:... 这种 IPv6）';
     var exitNote = el('span', 'pxs-note', '');
-    exitRow.appendChild(exitInput); exitRow.appendChild(exitNote); wrap.appendChild(exitRow);
+    exitRow.appendChild(exitInput); exitRow.appendChild(exitNote); toolsDetails.appendChild(exitRow);
     var landingRow = el('div', 'pxs-row'); landingRow.style.marginTop = '10px';
     var landingBtn = el('button', 'pxs-btn pxs-btn-ghost', '查落地出口'); landingBtn.type = 'button';
     var landingNote = el('span', 'pxs-note', '点一次查一次：看你填的落地代理出口是哪个 IP、哪个国家，密码不显示。没填落地会明说，不会拿直连出口糊弄。节点里临时带的落地测不了。');
-    landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); wrap.appendChild(landingRow);
+    landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); toolsDetails.appendChild(landingRow);
     var quickRow = el('div', 'pxs-row'); quickRow.style.marginTop = '10px';
     var verifyBtn = el('button', 'pxs-btn pxs-btn-blue', '一键验证固定 IP'); verifyBtn.type = 'button';
     verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在这里，不用一个个跳网站';
@@ -47494,8 +47523,8 @@
       a.title = q.group + '：' + q.url + '（新标签页，走当前节点出口）';
       quickRow.appendChild(a);
     });
-    wrap.appendChild(quickRow);
-    var verifyBox = el('div', 'pxs-pool'); verifyBox.style.marginTop = '8px'; wrap.appendChild(verifyBox);
+    statusBlock.appendChild(quickRow);
+    var verifyBox = el('div', 'pxs-pool'); verifyBox.style.marginTop = '8px'; statusBlock.appendChild(verifyBox);
     var verifying = false;
     verifyBtn.onclick = function () {
       if (verifying) return;
@@ -47776,7 +47805,7 @@
       }).finally(function () { aiChecking = false; aiBtn.disabled = false; });
       }
     };
-    var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
+    var note = el('span', 'pxs-note', '开关读取中…'); scopeBlock.appendChild(note);
     section.appendChild(wrap);
     var saving = false;
     var scopeSupported = false;
@@ -48022,14 +48051,17 @@
 
   /* ---------- AI 名单编辑区（仅支持名单编辑的 Worker 显示） ---------- */
   function mountAiList(section) {
-    var wrap = el('div', 'pxs-switches');
+    var wrap = el('div', 'pxs-switches pxs-block');
     wrap.style.display = 'none';
-    var title = el('div'); title.appendChild(el('b', '', 'AI 网站名单（先走固定出口的域名）'));
+    var title = el('div'); title.appendChild(el('b', '', '③ AI 网站名单（先走固定出口的域名）'));
+    title.appendChild(el('span', 'pxs-save-tag', '改完点「保存名单」'));
     title.appendChild(el('small', '', '内置默认不用填；你加的、删的保存在配置里，改完保存最长约 60 秒生效，不用更新订阅、不用重新部署。'));
     wrap.appendChild(title);
     var body = el('div'); wrap.appendChild(body);
     var note = el('span', 'pxs-note', ''); wrap.appendChild(note);
-    section.appendChild(wrap);
+    var poolBlockEl = document.getElementById('proxyipPoolBlock');
+    if (poolBlockEl && poolBlockEl.parentNode) poolBlockEl.parentNode.insertBefore(wrap, poolBlockEl);
+    else section.appendChild(wrap);
     var state = null;
     function render() {
       body.innerHTML = '';
