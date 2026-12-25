@@ -46622,10 +46622,12 @@
      * 无类 checkbox 拉成整行空框（2026-12-25 真机截图）；显式定尺寸恢复原生勾选框 */
     '.pxs-check-row{display:flex;gap:10px;align-items:center;padding:10px 12px;margin:8px 0 0;cursor:pointer;box-sizing:border-box;border:1px solid rgba(100,116,139,.22);border-radius:12px;background:rgba(100,116,139,.04);font-size:14px;line-height:1.5}',
     '.pxs-check-row.on{border-color:rgba(249,115,22,.55);background:rgba(249,115,22,.08)}',
-    '.pxs-check{width:20px!important;height:20px!important;flex:none!important;padding:0!important;margin:0!important;accent-color:#f97316;appearance:auto!important;-webkit-appearance:auto!important;cursor:pointer}',
+    /* 复选框与两行文字垂直居中（2026-12-25 预览截图：框贴顶不好看） */
+    '.pxs-check{width:20px!important;height:20px!important;flex:none!important;align-self:center;padding:0!important;margin:0!important;accent-color:#f97316;appearance:auto!important;-webkit-appearance:auto!important;cursor:pointer}',
     '.pxs-check-text{flex:1;min-width:0;line-height:1.45}',
-    '.pxs-group-name{font-size:15px;font-weight:700;color:var(--text-primary,#1e293b)}',
-    '.pxs-group-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;vertical-align:2px;background:rgba(100,116,139,.14);color:var(--text-secondary,#64748b)}',
+    '.pxs-group-head{display:flex;align-items:center;gap:6px;min-width:0}',
+    '.pxs-group-name{flex:1;min-width:0;font-size:15px;font-weight:700;color:var(--text-primary,#1e293b)}',
+    '.pxs-group-tag{flex:none;white-space:nowrap;display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(100,116,139,.14);color:var(--text-secondary,#64748b)}',
     '.pxs-check-row.on .pxs-group-tag{background:rgba(249,115,22,.16);color:#c2410c}',
     '.pxs-group-domains{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:var(--text-secondary,#64748b);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}',
     '.pxs-group-warn{display:block;margin-top:2px;font-size:12px;line-height:1.5;color:#c2410c}',
@@ -46651,10 +46653,13 @@
     '.pxs-switch b{font-size:14px;font-weight:700;color:var(--text-primary,#1e293b)}',
     '.pxs-switch small{display:block;color:var(--text-secondary,#64748b);font-size:13px;line-height:1.5;margin-top:2px}',
     '.pxs-note{color:var(--text-secondary,#64748b);font-size:13px;line-height:1.5}',
-    /* 一行状态条（2026-12-25 新规划）：固定IP·档·池数 + 验证按钮，无装饰 */
+    /* 两行状态栏（2026-12-25 用户：信息要完整、无内部项目名）：
+     * 第一行固定IP·档+验证，第二行开关/名单/池/上次验证小字 */
     '.pxs-statusbar{display:flex;align-items:center;gap:var(--pxs-s2,8px);padding:8px 12px;border:1px solid rgba(249,115,22,.45);border-radius:16px;background:rgba(249,115,22,.07);box-sizing:border-box;font-size:14px;line-height:1.45;color:var(--text-primary,#1e293b)}',
-    '.pxs-status-line{flex:1;min-width:0;font-weight:600;word-break:break-all}',
+    '.pxs-status-lines{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+    '.pxs-status-line{min-width:0;font-weight:600;word-break:break-all}',
     '.pxs-status-line .pxs-mono{color:#c2410c}',
+    '.pxs-status-sub{font-size:12.5px;font-weight:400;color:var(--text-secondary,#64748b);line-height:1.5}',
     '.pxs-statusbar .pxs-btn{flex:none;padding:8px 16px}',
     '.pxs-verify-area{display:flex;flex-direction:column;gap:8px}',
     '.pxs-quick-links{display:flex;flex-wrap:wrap;gap:6px}',
@@ -46680,6 +46685,7 @@
     '.pxs-chip.active{background:linear-gradient(135deg,#ff9a3d,#f97316);border-color:#f97316;color:#fff}',
     '.pxs-chip:disabled{opacity:.35;cursor:not-allowed}',
     '.pxs-pool-summary{margin:0;font-size:13px;color:var(--text-secondary,#64748b)}',
+    '.pxs-pool-note{margin:2px 0 0;font-size:12.5px;line-height:1.5;color:var(--text-secondary,#64748b)}',
     '.pxs-fold-arrow{flex:none;color:var(--text-secondary,#64748b);font-size:13px;transition:transform .15s}',
     '.pxs-block.collapsed .pxs-pool-body{display:none}',
     '.pxs-block:not(.collapsed) .pxs-fold-arrow{transform:rotate(90deg)}',
@@ -46696,9 +46702,9 @@
     '.pxs-block-title{display:flex;gap:8px;align-items:center;flex-wrap:nowrap;margin:0 0 6px}',
     '.pxs-num{flex:none;width:20px;height:20px;border-radius:50%;background:#f97316;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}',
     '.pxs-block-desc{margin:0 0 4px;font-size:13px;line-height:1.5;color:var(--text-secondary,#64748b)}',
-    '.pxs-block-title b{flex:1;min-width:0;font-size:16px;font-weight:700;color:var(--text-primary,#1e293b)}',
+    '.pxs-block-title b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;font-weight:700;color:var(--text-primary,#1e293b)}',
     '.pxs-save-tag{flex:none;white-space:nowrap;font-size:11px;color:#c2410c;background:rgba(249,115,22,.12);border:1px solid rgba(249,115,22,.35);border-radius:999px;padding:2px 8px;font-weight:600}',
-    '.pxs-tools summary{cursor:pointer;color:var(--text-primary,#475569);font-size:14px;font-weight:600;padding:8px 0}',
+    '.pxs-tools summary{cursor:pointer;color:var(--text-secondary,#64748b);font-size:13px;font-weight:500;padding:8px 0}',
     /* 设计令牌（2026-12-25 用户批评后落实）：间距4/8/12/16、圆角12/16、
      * 字阶17/16/15/14/13/12、语义色 橙=锁定 灰=直连 绿=验通，一处定义全区引用 */
     ':root{--pxs-lock:#f97316;--pxs-lock-deep:#c2410c;--pxs-direct:#94a3b8;--pxs-ok:#16a34a;--pxs-warn:#d97706;--pxs-bad:#dc2626;--pxs-ink:var(--text-primary,#1e293b);--pxs-sub:var(--text-secondary,#64748b);--pxs-line:rgba(100,116,139,.22);--pxs-soft:rgba(100,116,139,.06);--pxs-r1:12px;--pxs-r2:16px;--pxs-s1:4px;--pxs-s2:8px;--pxs-s3:12px;--pxs-s4:16px}',
@@ -47526,10 +47532,11 @@
       b.appendChild(h); wrap.appendChild(b); return b;
     }
     var scopeBlock = makeBlock('① 先走范围与开关', '点选自动保存', 'route');
-    var poolBlock = makeBlock('③ 备选池（备份）', '设为固定 IP / 删除即时生效', 'pool');
+    var poolBlock = makeBlock('③ 备选池', '即时生效', 'pool');
     poolBlock.id = 'proxyipPoolBlock';
     var poolSummary = el('p', 'pxs-pool-summary', '读取中…');
     poolBlock.appendChild(poolSummary);
+    poolBlock.appendChild(el('p', 'pxs-pool-note', '固定 IP 坏了自动从这里顶替，平时不用管。'));
     var poolBody = el('div', 'pxs-pool-body'); poolBlock.appendChild(poolBody);
     var poolOpen = false;
     try { poolOpen = global.localStorage.getItem('pxsPoolOpen') === '1'; } catch (e) { }
@@ -47551,11 +47558,11 @@
     if (screenBtn0) poolBody.appendChild(screenBtn0);
     var toolsBlock = makeBlock('④ 查问题', '点开再用', 'wrench');
     var toolsDetails = el('details', 'pxs-tools');
-    toolsDetails.appendChild(el('summary', '', '出口核对 / 查落地出口（低频，点开）'));
+    toolsDetails.appendChild(el('summary', '', '出口核对 / 查落地出口'));
     toolsDetails.appendChild(el('p', 'pxs-note',
       '验证在顶部状态条，逐个测在③备选池；这里只放排查用的两件。'));
     toolsBlock.appendChild(toolsDetails);
-    var advBlock = makeBlock('⑤ 高级 / 一次性设置', '改完点模块保存键', 'warn');
+    var advBlock = makeBlock('⑤ 高级 / 一次性设置', '改完点保存', 'warn');
     advBlock.classList.add('pxs-block-adv'); advBlock.classList.add('collapsed');
     var advArrow = el('span', 'pxs-fold-arrow', '▸');
     advBlock.querySelector('.pxs-block-title').appendChild(advArrow);
@@ -47639,18 +47646,32 @@
       '免得出口偷偷变成 IPv6、AI 不认。');
     [scopeCtl.line, daily.line, pin.line, alertKeep.line, aaaaBlock.line]
       .forEach(function (n) { scopeBlock.appendChild(n); });
-    /* 一行状态条（2026-12-25 新规划）：固定 IP · 当前档 · 池 N 颗 + 验证。
-     * 装饰全砍；验证结果与快捷链接在验证后才展开，不常驻占第一屏。 */
+    /* 两行状态栏（2026-12-25 用户：信息完整、不写内部项目名）：
+     * 第一行固定 IP · 当前档 + 验证；第二行开关/名单/池/上次验证。
+     * 数据全取现有开关、名单生效数、池列表与验证结果缓存，没有不编。 */
     var statusBar = el('div', 'pxs-statusbar'); statusBar.id = 'proxyipStatusBar';
+    var statusLines = el('div', 'pxs-status-lines');
     var statusLine = el('span', 'pxs-status-line pxs-loading', '读取中…');
     statusLine.id = 'proxyipStatusLine';
+    var statusSub = el('span', 'pxs-status-sub', '');
+    statusSub.id = 'proxyipStatusSub';
+    statusLines.appendChild(statusLine); statusLines.appendChild(statusSub);
     var verifyBtn = el('button', 'pxs-btn pxs-btn-blue', '验证'); verifyBtn.type = 'button';
-    verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在状态条下面，不用一个个跳网站';
-    statusBar.appendChild(statusLine); statusBar.appendChild(verifyBtn);
+    verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在状态栏下面，不用一个个跳网站';
+    statusBar.appendChild(statusLines); statusBar.appendChild(verifyBtn);
     wrap.insertBefore(statusBar, scopeBlock);
     var verifyArea = el('div', 'pxs-verify-area'); verifyArea.style.display = 'none';
     wrap.insertBefore(verifyArea, scopeBlock);
-    var statusPin = null, statusPoolCount = null, statusReady = false;
+    var statusPin = null, statusPoolCount = null, statusBackupCount = null, statusReady = false;
+    function lastVerifyText() {
+      if (!statusPin) return '还没验证';
+      var c = loadAiCache()[statusPin];
+      if (!c || !c.sites || !c.sites.length || !c.ts) return '还没验证';
+      var d = new Date(c.ts), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      return aiVerdict({ sites: c.sites }).label + ' ' +
+        pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
     function paintStatusBar() {
       if (!statusReady) return;
       var tier = scopeSupported
@@ -47660,9 +47681,19 @@
       statusLine.classList.remove('pxs-loading');
       statusLine.innerHTML = '';
       statusLine.appendChild(el('span', 'pxs-mono', '固定 ' + (statusPin || '还没设')));
-      statusLine.appendChild(document.createTextNode(' · ' + tier + ' · 池 ' +
-        (statusPoolCount == null ? '?' : statusPoolCount) + ' 颗'));
+      statusLine.appendChild(document.createTextNode(' · ' + tier));
+      var switchOn = (pin.checked ? 1 : 0) +
+        ((scopeSupported ? scopeCtl.value !== '关' : daily.checked) ? 1 : 0) +
+        (alertKeep.checked ? 1 : 0) + (aaaaBlock.checked ? 1 : 0);
+      var parts = ['开关 ' + switchOn + '/4 开'];
+      if (global.__pxsAiListCount != null)
+        parts.push('名单生效 ' + global.__pxsAiListCount + ' 条');
+      parts.push('池 ' + (statusPoolCount == null ? '?' : statusPoolCount) + ' 颗' +
+        (statusBackupCount == null ? '' : '（备份 ' + statusBackupCount + '）'));
+      parts.push('上次验证 ' + lastVerifyText());
+      statusSub.textContent = parts.join(' · ');
     }
+    global.__pxsPaintStatus = paintStatusBar;
     var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; poolBody.appendChild(poolFilterBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; poolBody.appendChild(poolBox);
     var poolFilter = 'all';
@@ -47728,6 +47759,7 @@
           if (out.verdict.full) line.className = 'main';
           /* 徽标记账：一键验证结果写回同一缓存，池子徽标/计数同步 */
           saveAiCache([{ endpoint: out.endpoint, sites: out.row.sites }]);
+          paintStatusBar();
           if (rerenderPool) rerenderPool();
           head.textContent = '固定 IP：' + out.endpoint + '（' + out.verdict.label + '）';
           detail.textContent = out.lines.join(' · ') + '。' + out.summary;
@@ -47898,7 +47930,7 @@
             ? { endpoint: ep, sites: [], exit: { kind: ui.gate.kind, exit: val, source: '实测输入' } }
             : null;
         }).filter(Boolean);
-        if (rows.length || exitRows.length) { saveAiCache(rows.concat(exitRows)); if (rerenderPool) rerenderPool(); }
+        if (rows.length || exitRows.length) { saveAiCache(rows.concat(exitRows)); paintStatusBar(); if (rerenderPool) rerenderPool(); }
         /* 真全通才推荐：5/5 且 SAN 全匹配；握手 5/5 单列警告不推荐 */
         var full = rows.filter(function (r) { return aiVerdict(r).full && rowEls[r.endpoint].gate.allowed; });
         var handshakeFull = rows.filter(function (r) {
@@ -48055,11 +48087,11 @@
                 exitKind: r.exitKind, asnKind: r.asnKind, sunk: r.sunk,
                 sites: c ? c.sites : null, stale: c ? aiCacheStale(c, cacheNow) : false };
             };
-            statusPin = st ? st.pin : null; statusPoolCount = poolRows.length; paintStatusBar();
+            statusPin = st ? st.pin : null; statusPoolCount = poolRows.length;
+            statusBackupCount = poolRows.filter(function (r) { return r.role === '备份'; }).length;
+            paintStatusBar();
             poolSummary.textContent = poolRows.length + ' 颗 · 固定 ' +
-              (st ? st.pin : '还没设') + ' · 备份 ' +
-              poolRows.filter(function (r) { return r.role === '备份'; }).length +
-              (poolOpen ? '' : '（点标题展开）');
+              (st ? st.pin : '还没设') + ' · 备份 ' + statusBackupCount;
             renderFilterChips(poolFilterBox, POOL_BADGE_FILTERS,
               poolRows.map(poolBadgeRowOf), poolFilter, function (key) {
                 poolFilter = key; renderPinPool(asnMap);
@@ -48232,14 +48264,14 @@
         })
         .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; scopeCtl.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false; });
     }
-    pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
+    pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; paintStatusBar(); save(pin); } };
     daily.btn.onclick = function () { if (!saving) { daily.checked = !daily.checked; paintStatusBar(); save(daily); } };
     scopeCtl.btns.forEach(function (b) { b.onclick = function () {
       if (saving || scopeCtl.value === b.dataset.scope) return;
       var prev = scopeCtl.value; scopeCtl.value = b.dataset.scope; paintStatusBar(); save(scopeCtl, prev);
     }; });
-    alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; save(alertKeep); } };
-    aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; save(aaaaBlock); } };
+    alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; paintStatusBar(); save(alertKeep); } };
+    aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; paintStatusBar(); save(aaaaBlock); } };
   }
 
   /* ---------- AI 名单编辑区（仅支持名单编辑的 Worker 显示） ---------- */
@@ -48272,6 +48304,11 @@
     if (poolBlockEl && poolBlockEl.parentNode) poolBlockEl.parentNode.insertBefore(wrap, poolBlockEl);
     else section.appendChild(wrap);
     var state = null;
+    /* 名单生效数同步到顶部状态栏（只报已保存的，编辑中不冒充生效） */
+    function syncAiListCount() {
+      global.__pxsAiListCount = state ? state.effective.length : null;
+      if (global.__pxsPaintStatus) global.__pxsPaintStatus();
+    }
     function render() {
       body.innerHTML = '';
       if (!state) return;
@@ -48297,8 +48334,10 @@
         };
         row.appendChild(cb);
         var textSpan = el('span', 'pxs-check-text');
-        textSpan.appendChild(el('span', 'pxs-group-name', g.name));
-        textSpan.appendChild(el('span', 'pxs-group-tag', g.builtin ? '默认开' : '默认关'));
+        var groupHead = el('span', 'pxs-group-head');
+        groupHead.appendChild(el('span', 'pxs-group-name', g.name));
+        groupHead.appendChild(el('span', 'pxs-group-tag', g.builtin ? '默认开' : '默认关'));
+        textSpan.appendChild(groupHead);
         textSpan.appendChild(el('span', 'pxs-group-domains', g.domains.join('  ')));
         if (g.wide && on) textSpan.appendChild(el('span', 'pxs-group-warn', '⚠ 宽域名已开：连接量大，固定 IP 负担和僵死风险都会上去'));
         row.appendChild(textSpan);
@@ -48342,9 +48381,9 @@
       foldAdv.body.appendChild(backup);
       var cmp = compareAiListWithXiaoman(state.effective);
       foldAdv.body.appendChild(el('p', 'pxs-note',
-        '与 xiaoman 名单对照（只提示，不自动同步）：' +
-        (cmp.onlyXiaoman.length ? 'xiaoman 有、这里没走：' + cmp.onlyXiaoman.join('、') + '。' : 'xiaoman 的这里都走。') +
-        (cmp.onlyHere.length ? '这里走、xiaoman 没有：' + cmp.onlyHere.join('、') + '。' : '')));
+        '与另一份名单对照（只提示，不自动同步）：' +
+        (cmp.onlyXiaoman.length ? '另一份有、这里没走：' + cmp.onlyXiaoman.join('、') + '。' : '另一份的这里都走。') +
+        (cmp.onlyHere.length ? '这里走、另一份没有：' + cmp.onlyHere.join('、') + '。' : '')));
       var row2 = el('div', 'pxs-ai-actions');
       var saveBtn = el('button', 'pxs-btn', '保存名单'); saveBtn.type = 'button';
       saveBtn.onclick = function () {
@@ -48372,6 +48411,7 @@
             if (JSON.stringify(back.add) !== JSON.stringify(state.add) ||
                 JSON.stringify(back.del) !== JSON.stringify(state.del)) throw new Error('回读不一致');
             state = back;
+            syncAiListCount();
             if (global.currentConfig && global.currentConfig.反代)
               global.currentConfig.反代.AI名单 = cfg.反代.AI名单;
             note.textContent = '名单已保存并回读核对，最长约 60 秒生效。' +
@@ -48411,6 +48451,7 @@
     ]).then(function (out) {
       if (!aiListSupportedByPin(out[0])) return; /* 旧版 Worker 不显示编辑区 */
       state = readAiListState(out[1]);
+      syncAiListCount();
       wrap.style.display = '';
       render();
     }).catch(function () { /* 拉不到就不显示，不拦面板其他功能 */ });
