@@ -46448,10 +46448,149 @@
     delete globalObj.currentConfig.反代.池优先;
     return globalObj.currentConfig;
   }
+
+  /* ---------- AI 名单可维护（纯逻辑，与 Worker 同口径） ----------
+   * 名单分层：内置默认（Worker 代码）+ 用户加 - 用户删（config 反代.AI名单）。
+   * 生效 = 默认 - 删 + 加。面板只改加/删，保存免部署、最长约 60 秒生效。 */
+  var AI_LIST_DEFAULTS = ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com',
+    'anthropic.com', 'claude.ai', 'gemini.google.com', 'aistudio.google.com',
+    'generativelanguage.googleapis.com', 'accounts.google.com'];
+  var AI_LIST_GROUPS = [
+    { name: 'ChatGPT / OpenAI', domains: ['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com'], builtin: true },
+    { name: 'Claude / Anthropic', domains: ['anthropic.com', 'claude.ai'], builtin: true },
+    { name: 'Gemini / Google AI', domains: ['gemini.google.com', 'aistudio.google.com', 'generativelanguage.googleapis.com', 'accounts.google.com'], builtin: true },
+    { name: 'Perplexity', domains: ['perplexity.ai'], builtin: false },
+    { name: 'Grok / xAI', domains: ['x.ai', 'grok.com'], builtin: false },
+    { name: 'Cursor', domains: ['cursor.com', 'cursor.sh'], builtin: false },
+    { name: '登录验证（Auth0 / Arkose）', domains: ['auth0.com', 'arkoselabs.com'], builtin: false },
+    { name: 'Google 宽域名（流量大，慎开）', domains: ['google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com'], builtin: false, wide: true } ];
+  var AI_WIDE_DOMAINS = ['google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com',
+    'youtube.com', 'googlevideo.com', 'ytimg.com', 'ggpht.com', 'microsoft.com', 'apple.com', 'cloudflare.com'];
+  var AI_LIST_MAX = 100;
+  /* xiaoman 现行 AI 名单（只作对照提示，不自动同步，项目隔离） */
+  var XIAOMAN_AI_DOMAINS = ['openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com',
+    'anthropic.com', 'claude.ai', 'gemini.google.com', 'aistudio.google.com',
+    'generativelanguage.googleapis.com', 'accounts.google.com', 'google.com', 'googleapis.com',
+    'gstatic.com', 'googleusercontent.com', 'perplexity.ai', 'x.ai', 'grok.com',
+    'cursor.com', 'cursor.sh', 'auth0.com', 'arkoselabs.com'];
+  function cleanAiDomain(raw) {
+    if (typeof raw !== 'string') return null;
+    var v = raw.trim().toLowerCase();
+    v = v.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].split('@').pop();
+    if (v.indexOf('*.') === 0) v = v.slice(2);
+    if (v.indexOf('.') === 0) v = v.slice(1);
+    v = v.replace(/:\d+$/, '').replace(/\.$/, '');
+    if (v.length < 4 || v.length > 253 || v.indexOf('.') < 0) return null;
+    if (/^[0-9.]+$/.test(v)) return null;
+    var labels = v.split('.');
+    for (var i = 0; i < labels.length; i++)
+      if (labels[i].length < 1 || labels[i].length > 63 ||
+          !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(labels[i])) return null;
+    var tld = labels[labels.length - 1];
+    if (!/^[a-z]{2,}$/.test(tld) && !/^xn--[a-z0-9-]+$/.test(tld)) return null;
+    return v;
+  }
+  /* 粘贴整段清洗：逐行/逗号/空格分隔，去协议路径端口大小写，去重；
+   * 坏行单独报出，不整段拒绝（面板明示哪几行没收）。 */
+  function parseAiListText(text) {
+    var ok = [], bad = [];
+    String(text || '').split(/[\s,;，；]+/).forEach(function (tok) {
+      if (!tok) return;
+      var d = cleanAiDomain(tok);
+      if (!d) { if (bad.indexOf(tok) < 0) bad.push(tok); }
+      else if (ok.indexOf(d) < 0) ok.push(d);
+    });
+    return { domains: ok, bad: bad };
+  }
+  function readAiListState(cfg) {
+    var r = (cfg && typeof cfg === 'object' && cfg.反代 && typeof cfg.反代 === 'object') ? cfg.反代.AI名单 : null;
+    var fallback = { add: [], del: [], effective: AI_LIST_DEFAULTS.slice(), broken: false, updatedAt: null };
+    if (r === null || r === undefined) return fallback;
+    if (typeof r !== 'object' || Array.isArray(r) || (r.版本 !== undefined && r.版本 !== 1)) { fallback.broken = true; return fallback; }
+    var addRaw = r.加 === undefined ? [] : r.加, delRaw = r.删 === undefined ? [] : r.删;
+    if (!Array.isArray(addRaw) || !Array.isArray(delRaw) ||
+        addRaw.length > AI_LIST_MAX || delRaw.length > AI_LIST_MAX) { fallback.broken = true; return fallback; }
+    function cleanAll(list) {
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var d = cleanAiDomain(list[i]);
+        if (!d) return null;
+        if (out.indexOf(d) < 0) out.push(d);
+      }
+      return out;
+    }
+    var addC = cleanAll(addRaw), delC = cleanAll(delRaw);
+    if (!addC || !delC) { fallback.broken = true; return fallback; }
+    var add = addC.filter(function (d) { return AI_LIST_DEFAULTS.indexOf(d) < 0; });
+    var del = delC.filter(function (d) { return AI_LIST_DEFAULTS.indexOf(d) >= 0; });
+    return { add: add, del: del, broken: false,
+      updatedAt: typeof r.更新时间 === 'string' ? r.更新时间 : null,
+      effective: AI_LIST_DEFAULTS.filter(function (d) { return del.indexOf(d) < 0; }).concat(add) };
+  }
+  function applyAiListState(cfg, add, del, nowIso) {
+    if (!cfg || typeof cfg !== 'object') cfg = {};
+    if (!cfg.反代 || typeof cfg.反代 !== 'object') cfg.反代 = {};
+    cfg.反代.AI名单 = { 版本: 1,
+      加: (add || []).filter(function (d) { return AI_LIST_DEFAULTS.indexOf(d) < 0; }),
+      删: (del || []).filter(function (d) { return AI_LIST_DEFAULTS.indexOf(d) >= 0; }),
+      更新时间: nowIso || null };
+    return cfg;
+  }
+  /* 认版本：pin.json 带 AI名单 摘要才是支持名单编辑的 Worker，否则不显示编辑区 */
+  function aiListSupportedByPin(pinData) {
+    return !!(pinData && typeof pinData === 'object' && pinData.AI名单 &&
+      Array.isArray(pinData.AI名单.生效));
+  }
+  /* 判据工具：这个域名在 AI 档走不走固定出口、命中哪条、来源是什么 */
+  function testAiDomain(host, state) {
+    var h = cleanAiDomain(host) || String(host || '').trim().toLowerCase().replace(/\.$/, '');
+    if (!h) return { walk: false, hit: null, source: null, note: '域名没填或格式不对' };
+    var eff = (state && state.effective) || AI_LIST_DEFAULTS;
+    for (var i = 0; i < eff.length; i++) {
+      if (h === eff[i] || h.slice(-(eff[i].length + 1)) === '.' + eff[i]) {
+        var src = AI_LIST_DEFAULTS.indexOf(eff[i]) >= 0 ? '内置默认' : '你加的';
+        return { walk: true, hit: eff[i], source: src,
+          note: 'AI 档会先走固定出口（命中 ' + eff[i] + '，' + src + '）' };
+      }
+    }
+    var deleted = (state && state.del) || [];
+    for (var j = 0; j < deleted.length; j++)
+      if (h === deleted[j] || h.slice(-(deleted[j].length + 1)) === '.' + deleted[j])
+        return { walk: false, hit: deleted[j], source: '你删掉的默认项',
+          note: '不走：' + deleted[j] + ' 是你删掉的默认项，恢复默认就走' };
+    return { walk: false, hit: null, source: null, note: '不走：不在名单里，AI 档直连先行' };
+  }
+  function exportAiListText(state) {
+    var lines = ['# AI 名单备份（+加 / -删默认项，一行一个）'];
+    (state.add || []).forEach(function (d) { lines.push('+' + d); });
+    (state.del || []).forEach(function (d) { lines.push('-' + d); });
+    return lines.join('\n');
+  }
+  function importAiListText(text) {
+    var add = [], del = [], bad = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var t = line.trim();
+      if (!t || t.indexOf('#') === 0) return;
+      var sign = t[0] === '-' ? '-' : '+';
+      var d = cleanAiDomain(t.replace(/^[+-]/, ''));
+      if (!d) { bad.push(line); return; }
+      if (sign === '-') { if (AI_LIST_DEFAULTS.indexOf(d) >= 0 && del.indexOf(d) < 0) del.push(d); }
+      else if (AI_LIST_DEFAULTS.indexOf(d) < 0 && add.indexOf(d) < 0) add.push(d);
+    });
+    return { add: add, del: del, bad: bad };
+  }
+  function compareAiListWithXiaoman(effective) {
+    var eff = effective || [];
+    return {
+      onlyHere: eff.filter(function (d) { return XIAOMAN_AI_DOMAINS.indexOf(d) < 0; }),
+      onlyXiaoman: XIAOMAN_AI_DOMAINS.filter(function (d) { return eff.indexOf(d) < 0; }) };
+  }
+
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
     asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, missingExitEndpoints: missingExitEndpoints, directoryExitRows: directoryExitRows, mergeExitEvidence: mergeExitEvidence, planExitBackfill: planExitBackfill, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState, SCOPE_VALUES: SCOPE_VALUES, scopeSupportedByPin: scopeSupportedByPin,
+    AI_LIST_DEFAULTS: AI_LIST_DEFAULTS, AI_LIST_GROUPS: AI_LIST_GROUPS, AI_WIDE_DOMAINS: AI_WIDE_DOMAINS, AI_LIST_MAX: AI_LIST_MAX, XIAOMAN_AI_DOMAINS: XIAOMAN_AI_DOMAINS, cleanAiDomain: cleanAiDomain, parseAiListText: parseAiListText, readAiListState: readAiListState, applyAiListState: applyAiListState, aiListSupportedByPin: aiListSupportedByPin, testAiDomain: testAiDomain, exportAiListText: exportAiListText, importAiListText: importAiListText, compareAiListWithXiaoman: compareAiListWithXiaoman,
     filterCandidates: filterCandidates, sortResults: sortResults,
     EXTRA_SOURCES: EXTRA_SOURCES, parseIpListText: parseIpListText,
     parseDohAnswers: parseDohAnswers, directoryExitState: directoryExitState,
@@ -47875,6 +48014,149 @@
     alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; save(alertKeep); } };
     aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; save(aaaaBlock); } };
   }
+
+  /* ---------- AI 名单编辑区（仅支持名单编辑的 Worker 显示） ---------- */
+  function mountAiList(section) {
+    var wrap = el('div', 'pxs-switches');
+    wrap.style.display = 'none';
+    var title = el('div'); title.appendChild(el('b', '', 'AI 网站名单（先走固定出口的域名）'));
+    title.appendChild(el('small', '', '内置默认不用填；你加的、删的保存在配置里，改完保存最长约 60 秒生效，不用更新订阅、不用重新部署。'));
+    wrap.appendChild(title);
+    var body = el('div'); wrap.appendChild(body);
+    var note = el('span', 'pxs-note', ''); wrap.appendChild(note);
+    section.appendChild(wrap);
+    var state = null;
+    function render() {
+      body.innerHTML = '';
+      if (!state) return;
+      if (state.broken) body.appendChild(el('p', 'pxs-warn',
+        '配置里的名单字段损坏，当前按内置默认名单走。保存一次即可修复。'));
+      AI_LIST_GROUPS.forEach(function (g) {
+        var on = g.domains.every(function (d) { return state.effective.indexOf(d) >= 0; });
+        var row = el('div', 'pxs-row');
+        var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on;
+        cb.onchange = function () {
+          g.domains.forEach(function (d) {
+            if (cb.checked) {
+              state.del = state.del.filter(function (x) { return x !== d; });
+              if (!g.builtin && state.add.indexOf(d) < 0) state.add.push(d);
+            } else if (g.builtin) {
+              if (state.del.indexOf(d) < 0) state.del.push(d);
+            } else state.add = state.add.filter(function (x) { return x !== d; });
+          });
+          state.effective = AI_LIST_DEFAULTS.filter(function (d) { return state.del.indexOf(d) < 0; }).concat(state.add);
+          render();
+        };
+        row.appendChild(cb);
+        row.appendChild(el('span', '', g.name + '：' + g.domains.join('、') +
+          (g.builtin ? '（内置默认）' : '（默认不进，勾上才走）')));
+        if (g.wide && on) row.appendChild(el('span', '', '⚠ 宽域名已开：这类域名连接量大，固定 IP 负担和僵死风险都会上去'));
+        body.appendChild(row);
+      });
+      var custom = state.add.filter(function (d) {
+        return !AI_LIST_GROUPS.some(function (g) { return g.domains.indexOf(d) >= 0; });
+      });
+      custom.forEach(function (d) {
+        var row = el('div', 'pxs-row');
+        row.appendChild(el('span', '', d + '（你加的）' +
+          (AI_WIDE_DOMAINS.indexOf(d) >= 0 ? ' ⚠ 宽域名，连接量大' : '')));
+        var delBtn = el('button', 'pxs-btn pxs-btn-ghost', '删除'); delBtn.type = 'button';
+        delBtn.onclick = function () {
+          state.add = state.add.filter(function (x) { return x !== d; });
+          state.effective = AI_LIST_DEFAULTS.filter(function (x) { return state.del.indexOf(x) < 0; }).concat(state.add);
+          render();
+        };
+        row.appendChild(delBtn); body.appendChild(row);
+      });
+      var addInput = document.createElement('textarea');
+      addInput.rows = 2; addInput.style.width = '100%';
+      addInput.placeholder = '加域名，一行一个或整段粘贴（带 https://、路径、端口会自动清洗）';
+      body.appendChild(addInput);
+      var testInput = document.createElement('input');
+      testInput.type = 'text'; testInput.placeholder = '测一个域名走不走固定出口，如 perplexity.ai';
+      testInput.style.width = '100%'; body.appendChild(testInput);
+      var testOut = el('p', 'pxs-warn', ''); body.appendChild(testOut);
+      testInput.oninput = function () { testOut.textContent = testInput.value ? testAiDomain(testInput.value, state).note : ''; };
+      var backup = document.createElement('textarea');
+      backup.rows = 3; backup.style.width = '100%';
+      backup.value = exportAiListText(state);
+      backup.placeholder = '名单备份文本（导出/导入，+加 -删）';
+      body.appendChild(backup);
+      var cmp = compareAiListWithXiaoman(state.effective);
+      body.appendChild(el('p', 'pxs-warn',
+        '与 xiaoman 名单对照（只提示，不自动同步）：' +
+        (cmp.onlyXiaoman.length ? 'xiaoman 有、这里没走：' + cmp.onlyXiaoman.join('、') + '。' : 'xiaoman 的这里都走。') +
+        (cmp.onlyHere.length ? '这里走、xiaoman 没有：' + cmp.onlyHere.join('、') + '。' : '')));
+      var row2 = el('div', 'pxs-row');
+      var saveBtn = el('button', 'pxs-btn', '保存名单'); saveBtn.type = 'button';
+      saveBtn.onclick = function () {
+        var parsed = parseAiListText(addInput.value);
+        parsed.domains.forEach(function (d) {
+          state.del = state.del.filter(function (x) { return x !== d; });
+          if (AI_LIST_DEFAULTS.indexOf(d) < 0 && state.add.indexOf(d) < 0) state.add.push(d);
+        });
+        if (state.add.length > AI_LIST_MAX) { note.textContent = '加的域名超过 ' + AI_LIST_MAX + ' 条上限，没保存。'; return; }
+        saveBtn.disabled = true;
+        fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(function (cfg) {
+            applyAiListState(cfg, state.add, state.del, new Date().toISOString());
+            return fetch('/admin/config.json', { method: 'POST',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) })
+              .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+          })
+          .then(function () {
+            return fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
+              .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+          })
+          .then(function (cfg) {
+            var back = readAiListState(cfg);
+            if (JSON.stringify(back.add) !== JSON.stringify(state.add) ||
+                JSON.stringify(back.del) !== JSON.stringify(state.del)) throw new Error('回读不一致');
+            state = back;
+            if (global.currentConfig && global.currentConfig.反代)
+              global.currentConfig.反代.AI名单 = cfg.反代.AI名单;
+            note.textContent = '名单已保存并回读核对，最长约 60 秒生效。' +
+              (parsed.bad.length ? '没收的行：' + parsed.bad.join('、') : '');
+            render();
+          })
+          .catch(function (e) { note.textContent = '名单没保存上（' + e.message + '），线上配置没确认改动。'; })
+          .finally(function () { saveBtn.disabled = false; });
+      };
+      var restoreBtn = el('button', 'pxs-btn pxs-btn-ghost', '恢复默认名单'); restoreBtn.type = 'button';
+      restoreBtn.onclick = function () {
+        state.add = []; state.del = []; state.effective = AI_LIST_DEFAULTS.slice(); render();
+        note.textContent = '已恢复成默认样子，点保存名单才写进配置。';
+      };
+      var importBtn = el('button', 'pxs-btn pxs-btn-ghost', '导入备份文本'); importBtn.type = 'button';
+      importBtn.onclick = function () {
+        var imp = importAiListText(backup.value);
+        state.add = imp.add; state.del = imp.del;
+        state.effective = AI_LIST_DEFAULTS.filter(function (d) { return state.del.indexOf(d) < 0; }).concat(state.add);
+        render();
+        note.textContent = '已导入到编辑区，点保存名单才写进配置。' +
+          (imp.bad.length ? '没认的行：' + imp.bad.join('、') : '');
+      };
+      row2.appendChild(saveBtn); row2.appendChild(restoreBtn); row2.appendChild(importBtn);
+      body.appendChild(row2);
+    }
+    Promise.all([
+      fetch('/admin/pin.json?_t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          if (r.redirected || ct.indexOf('json') === -1) return null;
+          return r.json();
+        }).catch(function () { return null; }),
+      fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    ]).then(function (out) {
+      if (!aiListSupportedByPin(out[0])) return; /* 旧版 Worker 不显示编辑区 */
+      state = readAiListState(out[1]);
+      wrap.style.display = '';
+      render();
+    }).catch(function () { /* 拉不到就不显示，不拦面板其他功能 */ });
+  }
+
   function mount() {
     injectCss();
     var section = document.getElementById('proxyIPSection');
@@ -47886,6 +48168,7 @@
       section.appendChild(btn);
     }
     mountSwitches(section);
+    mountAiList(section);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
