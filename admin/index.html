@@ -46638,7 +46638,7 @@
     '.pxs-item.off{opacity:.45}',
     '.pxs-apply{width:100%;margin-top:16px;padding:13px;border-radius:14px}',
     '.pxs-switch-wrap{margin-top:12px;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.5;color:var(--text-primary,#1e293b)}',
-    '.pxs-switch{display:flex;gap:10px;align-items:flex-start;background:rgba(100,116,139,.05);border:1px solid rgba(100,116,139,.16);border-radius:12px;padding:10px 12px;margin-top:8px;box-sizing:border-box}',
+    '.pxs-switch{display:flex;gap:10px;align-items:center;background:rgba(100,116,139,.05);border:1px solid rgba(100,116,139,.16);border-radius:12px;padding:8px 12px;margin-top:8px;box-sizing:border-box}',
     '.pxs-switch>div{flex:1;min-width:0}',
     '.pxs-seg-row{display:flex;gap:6px;margin-top:8px}',
     '.pxs-seg{flex:1 1 0;min-width:0;appearance:none;border:1.5px solid rgba(100,116,139,.4);background:transparent;color:var(--text-primary,#1e293b);border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:600;line-height:1.35;cursor:pointer;box-sizing:border-box}',
@@ -46651,12 +46651,12 @@
     '.pxs-switch b{font-size:14px;font-weight:700;color:var(--text-primary,#1e293b)}',
     '.pxs-switch small{display:block;color:var(--text-secondary,#64748b);font-size:13px;line-height:1.5;margin-top:2px}',
     '.pxs-note{color:var(--text-secondary,#64748b);font-size:13px;line-height:1.5}',
-    '.pxs-pin{margin-top:10px;background:rgba(249,115,22,.08);border:1px solid rgba(249,115,22,.4);border-radius:12px;padding:10px 12px;box-sizing:border-box}',
-    '.pxs-pin-main{margin-top:2px}',
-    '.pxs-pin-main b{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#c2410c;word-break:break-all}',
-    '.pxs-pin-main b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;margin-right:8px;vertical-align:2px}',
-    '.pxs-quick{display:flex;flex-direction:column;gap:8px;margin-top:10px;align-items:stretch}',
-    '.pxs-quick .pxs-btn-blue{width:100%;padding:11px}',
+    /* 一行状态条（2026-12-25 新规划）：固定IP·档·池数 + 验证按钮，无装饰 */
+    '.pxs-statusbar{display:flex;align-items:center;gap:var(--pxs-s2,8px);padding:8px 12px;border:1px solid rgba(249,115,22,.45);border-radius:16px;background:rgba(249,115,22,.07);box-sizing:border-box;font-size:14px;line-height:1.45;color:var(--text-primary,#1e293b)}',
+    '.pxs-status-line{flex:1;min-width:0;font-weight:600;word-break:break-all}',
+    '.pxs-status-line .pxs-mono{color:#c2410c}',
+    '.pxs-statusbar .pxs-btn{flex:none;padding:8px 16px}',
+    '.pxs-verify-area{display:flex;flex-direction:column;gap:8px}',
     '.pxs-quick-links{display:flex;flex-wrap:wrap;gap:6px}',
     '.pxs-quick-links a{flex:1 1 21%;text-align:center;padding:7px 2px;font-size:13px;text-decoration:none;box-sizing:border-box}',
     '.pxs-stack{display:flex;flex-direction:column;gap:8px;margin-top:10px;align-items:stretch}',
@@ -46705,25 +46705,12 @@
     '.pxs-icon{flex:none;display:inline-flex;width:18px;height:18px;color:var(--pxs-lock)}',
     '.pxs-icon svg{width:18px;height:18px}',
     '.pxs-block-adv .pxs-icon{color:var(--pxs-warn)}',
-    /* 锁定通道示意：入口→固定IP→AI网站橙线，日常直连灰虚线绕行 */
-    '.pxs-channel{margin:var(--pxs-s2) 0 var(--pxs-s3);padding:var(--pxs-s3);border:1px solid var(--pxs-line);border-radius:var(--pxs-r1);background:var(--pxs-soft);box-sizing:border-box}',
-    '.pxs-channel-row{display:flex;align-items:center;gap:var(--pxs-s2)}',
-    '.pxs-node{flex:none;text-align:center;font-size:12px;font-weight:600;color:var(--pxs-ink);line-height:1.35}',
-    '.pxs-node .pxs-icon{display:flex;margin:0 auto 2px;color:var(--pxs-sub)}',
-    '.pxs-node-lock{flex:1;min-width:0;padding:6px 8px;border:1.5px solid var(--pxs-lock);border-radius:var(--pxs-r1);background:rgba(249,115,22,.08)}',
-    '.pxs-node-lock .pxs-icon{color:var(--pxs-lock)}',
-    '.pxs-node-lock b{display:block;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--pxs-lock-deep);word-break:break-all}',
-    '.pxs-wire{flex:1;min-width:14px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--pxs-lock),#ff9a3d)}',
-    '.pxs-bypass{display:flex;align-items:center;gap:var(--pxs-s2);margin-top:var(--pxs-s2);font-size:12px;color:var(--pxs-sub)}',
-    '.pxs-bypass-line{flex:1;border-top:2px dashed var(--pxs-direct)}',
-    '.pxs-legend{margin-top:var(--pxs-s2);font-size:12px;color:var(--pxs-sub)}',
-    '.pxs-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 8px;vertical-align:0}',
     /* 按压反馈与触控目标 */
     '.pxs-btn,.pxs-seg,.pxs-chip,.pxs-check-row,.pxs-pool-head,.pxs-tools summary,.pxs-fold>summary{transition:transform .12s,background .15s,border-color .15s;-webkit-tap-highlight-color:transparent}',
     '.pxs-btn:active,.pxs-seg:active,.pxs-chip:active{transform:scale(.97)}',
     '.pxs-check-row:active{transform:scale(.99)}',
     '.pxs-btn{min-height:40px}.pxs-seg{min-height:40px}.pxs-chip{min-height:40px;padding:6px 12px}',
-    '.pxs-check-row{min-height:48px}.pxs-pool-head{min-height:40px}',
+    '.pxs-check-row{min-height:44px}.pxs-pool-head{min-height:40px}',
     '.pxs-quick-links a{min-height:40px;display:flex;align-items:center;justify-content:center}',
     '.pxs-tools summary,.pxs-fold>summary{min-height:40px;display:flex;align-items:center;cursor:pointer;list-style:none}',
     '.pxs-tools summary::-webkit-details-marker,.pxs-fold>summary::-webkit-details-marker{display:none}',
@@ -46772,10 +46759,7 @@
     pool: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
     wrench: '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/>',
     warn: '<path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4M12 17.5v.5"/>',
-    gauge: '<path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><path d="M2 20h20"/>',
     route: '<circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h6a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6"/>',
-    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
-    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>'
   };
   function icon(name) {
     var s = el('span', 'pxs-icon'); s.setAttribute('aria-hidden', 'true');
@@ -47529,8 +47513,8 @@
     injectCss();
     if (document.getElementById('proxyipPinSwitch')) return;
     var wrap = el('div', 'pxs-switch-wrap'); wrap.id = 'proxyipSwitchWrap';
-    /* 第一期只重排显示：六块路标+标题标保存方式，控件/事件/保存接口原样，
-     * 只是 append 到不同块容器；③AI名单由 mountAiList 插到④之前。 */
+    /* 显示层按日常任务排（2026-12-25 新规划）：状态条→先走范围→AI名单→
+     * 备选池→查问题→高级；控件/事件/保存接口原样，只挪容器与文案。 */
     function makeBlock(title, tag, iconName) {
       var b = el('div', 'pxs-block');
       var h = el('div', 'pxs-block-title');
@@ -47541,9 +47525,8 @@
       if (tag) h.appendChild(el('span', 'pxs-save-tag', tag));
       b.appendChild(h); wrap.appendChild(b); return b;
     }
-    var statusBlock = makeBlock('① 现在状态', '只看，不用保存', 'gauge');
-    var scopeBlock = makeBlock('② 先走范围与开关', '点选自动保存', 'route');
-    var poolBlock = makeBlock('④ 备选池（备份）', '设为固定 IP / 删除即时生效', 'pool');
+    var scopeBlock = makeBlock('① 先走范围与开关', '点选自动保存', 'route');
+    var poolBlock = makeBlock('③ 备选池（备份）', '设为固定 IP / 删除即时生效', 'pool');
     poolBlock.id = 'proxyipPoolBlock';
     var poolSummary = el('p', 'pxs-pool-summary', '读取中…');
     poolBlock.appendChild(poolSummary);
@@ -47566,13 +47549,13 @@
     var expandedPoolRows = {};
     var screenBtn0 = document.getElementById('proxyipScreenBtn');
     if (screenBtn0) poolBody.appendChild(screenBtn0);
-    var toolsBlock = makeBlock('⑤ 查问题', '点开再用', 'wrench');
+    var toolsBlock = makeBlock('④ 查问题', '点开再用', 'wrench');
     var toolsDetails = el('details', 'pxs-tools');
     toolsDetails.appendChild(el('summary', '', '出口核对 / 查落地出口（低频，点开）'));
     toolsDetails.appendChild(el('p', 'pxs-note',
-      '一键验证在①现在状态，逐个测在④备选池；这里只放排查用的两件。'));
+      '验证在顶部状态条，逐个测在③备选池；这里只放排查用的两件。'));
     toolsBlock.appendChild(toolsDetails);
-    var advBlock = makeBlock('⑥ 高级 / 一次性设置', '改完点模块保存键', 'warn');
+    var advBlock = makeBlock('⑤ 高级 / 一次性设置', '改完点模块保存键', 'warn');
     advBlock.classList.add('pxs-block-adv'); advBlock.classList.add('collapsed');
     var advArrow = el('span', 'pxs-fold-arrow', '▸');
     advBlock.querySelector('.pxs-block-title').appendChild(advArrow);
@@ -47617,16 +47600,16 @@
         set disabled(v) { btn.disabled = !!v; } };
     }
     var pin = makeSwitch('proxyipPinSwitch', '锁定坏了自动换备份（默认开）',
-      '固定一颗美国 IP 当出口，坏了自动换备选池并记住。关掉回到轮着用，先走范围也不生效。');
+      '坏了自动换备选池并记住。关掉先走范围也不生效。');
     var daily = makeSwitch('proxyipDailySwitch', '日常先走固定出口（默认开）',
-      '所有网站先走固定 IP，出口不跳；坏了换备份，备份也坏就直接连。关掉先直接连，出口会跳。');
+      '所有网站先走固定 IP；关掉直接连，出口会跳。');
     /* 先走范围三档单选：默认藏起，load() 认版本确认新版 Worker 才显示，
      * 同时藏掉老「日常先走」开关，免得误拨覆盖 AI 档。 */
     var scopeCtl = (function () {
       var line = el('div', 'pxs-switch'); line.id = 'proxyipScopeLine'; line.style.display = 'none';
       var text = el('div');
       text.appendChild(el('b', '', '先走固定出口的范围'));
-      text.appendChild(el('small', '', 'AI 网站先走：只有名单里的 AI 网站走固定 IP，平时直接连。日常全部：所有网站都走固定 IP。'));
+      text.appendChild(el('small', '', 'AI 档只有名单里的网站走固定 IP；日常全部都走。'));
       var row = el('div', 'pxs-seg-row');
       var opts = [['关', '关'], ['AI网站', 'AI 网站先走固定出口'], ['日常全部', '日常全部先走固定出口']];
       var btns = opts.map(function (o) {
@@ -47651,38 +47634,35 @@
         set disabled(v) { btns.forEach(function (b) { b.disabled = !!v; }); } };
     })();
     var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '单个网站拒绝不换固定 IP（默认开）',
-      '某个网站拒绝固定 IP 时只这一次走备份、不换固定；真连不上才换。');
+      '只这一次走备份，不换固定；真连不上才换。');
     var aaaaBlock = makeSwitch('proxyipAaaaBlockSwitch', '堵住 IPv6 出口（默认开）',
-      '堵住 IPv6 出口，免得出口偷偷变成 IPv6、AI 不认。');
+      '免得出口偷偷变成 IPv6、AI 不认。');
     [scopeCtl.line, daily.line, pin.line, alertKeep.line, aaaaBlock.line]
       .forEach(function (n) { scopeBlock.appendChild(n); });
-    /* 锁定通道示意：橙线=先走固定出口，灰虚线=日常直连绕行 */
-    var channel = el('div', 'pxs-channel');
-    var chRow = el('div', 'pxs-channel-row');
-    var n1 = el('div', 'pxs-node'); n1.appendChild(icon('phone')); n1.appendChild(el('span', '', '你的节点'));
-    var n2 = el('div', 'pxs-node pxs-node-lock'); n2.appendChild(icon('lock'));
-    var chPin = el('b', 'pxs-loading', '读取中…'); chPin.id = 'pxsChannelPin'; n2.appendChild(chPin);
-    n2.appendChild(el('span', '', '固定 IP（美国出口）'));
-    var n3 = el('div', 'pxs-node'); n3.appendChild(icon('globe')); n3.appendChild(el('span', '', 'AI 网站'));
-    chRow.appendChild(n1); chRow.appendChild(el('div', 'pxs-wire'));
-    chRow.appendChild(n2); chRow.appendChild(el('div', 'pxs-wire')); chRow.appendChild(n3);
-    channel.appendChild(chRow);
-    var bypass = el('div', 'pxs-bypass');
-    bypass.appendChild(el('span', '', '日常网站'));
-    bypass.appendChild(el('div', 'pxs-bypass-line'));
-    bypass.appendChild(el('span', '', '直接连（AI 档时）'));
-    channel.appendChild(bypass);
-    var legend = el('div', 'pxs-legend');
-    legend.innerHTML = '<i style="background:var(--pxs-lock)"></i>锁定通道' +
-      '<i style="background:var(--pxs-direct)"></i>直连' +
-      '<i style="background:var(--pxs-ok)"></i>验通';
-    channel.appendChild(legend);
-    statusBlock.appendChild(channel);
-    var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
-    pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
-    var pinMain = el('div', 'pxs-pin-main');
-    var pinLoading = el('b', 'pxs-loading', '读取中…'); pinMain.appendChild(pinLoading); pinBox.appendChild(pinMain);
-    statusBlock.appendChild(pinBox);
+    /* 一行状态条（2026-12-25 新规划）：固定 IP · 当前档 · 池 N 颗 + 验证。
+     * 装饰全砍；验证结果与快捷链接在验证后才展开，不常驻占第一屏。 */
+    var statusBar = el('div', 'pxs-statusbar'); statusBar.id = 'proxyipStatusBar';
+    var statusLine = el('span', 'pxs-status-line pxs-loading', '读取中…');
+    statusLine.id = 'proxyipStatusLine';
+    var verifyBtn = el('button', 'pxs-btn pxs-btn-blue', '验证'); verifyBtn.type = 'button';
+    verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在状态条下面，不用一个个跳网站';
+    statusBar.appendChild(statusLine); statusBar.appendChild(verifyBtn);
+    wrap.insertBefore(statusBar, scopeBlock);
+    var verifyArea = el('div', 'pxs-verify-area'); verifyArea.style.display = 'none';
+    wrap.insertBefore(verifyArea, scopeBlock);
+    var statusPin = null, statusPoolCount = null, statusReady = false;
+    function paintStatusBar() {
+      if (!statusReady) return;
+      var tier = scopeSupported
+        ? (scopeCtl.value === '关' ? '先走：关'
+          : scopeCtl.value === 'AI网站' ? 'AI 档' : '日常全部档')
+        : '日常先走固定出口' + (daily.checked ? '开' : '关');
+      statusLine.classList.remove('pxs-loading');
+      statusLine.innerHTML = '';
+      statusLine.appendChild(el('span', 'pxs-mono', '固定 ' + (statusPin || '还没设')));
+      statusLine.appendChild(document.createTextNode(' · ' + tier + ' · 池 ' +
+        (statusPoolCount == null ? '?' : statusPoolCount) + ' 颗'));
+    }
     var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; poolBody.appendChild(poolFilterBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; poolBody.appendChild(poolBox);
     var poolFilter = 'all';
@@ -47701,12 +47681,13 @@
     var landingBtn = el('button', 'pxs-btn pxs-btn-ghost', '查落地出口'); landingBtn.type = 'button';
     var landingNote = el('span', 'pxs-note', '查落地代理的出口 IP 和国家，密码不显示；没填落地会明说。');
     landingRow.appendChild(landingBtn); landingRow.appendChild(landingNote); toolsDetails.appendChild(landingRow);
-    var quickRow = el('div', 'pxs-quick');
-    var verifyBtn = el('button', 'pxs-btn pxs-btn-blue', '一键验证固定 IP'); verifyBtn.type = 'button';
-    verifyBtn.title = '点一次，服务器在后台测当前固定 IP 能不能用 ChatGPT、Claude、Gemini、Google、X，结果显示在这里，不用一个个跳网站';
-    quickRow.appendChild(verifyBtn);
-    quickRow.appendChild(el('span', 'pxs-note',
-      '点一次测完五站。出口是不是固定 IP 自己，点 IPPure / IP.SB 看手机实际出口。'));
+    var quickFold = el('details', 'pxs-fold');
+    var quickSum = el('summary', '', '打开网站看手机实际出口');
+    quickSum.appendChild(el('span', 'pxs-fold-arrow', '▸'));
+    quickFold.appendChild(quickSum);
+    var quickBody = el('div', 'pxs-fold-body'); quickFold.appendChild(quickBody);
+    quickBody.appendChild(el('span', 'pxs-note',
+      '出口是不是固定 IP 自己，点 IPPure / IP.SB 看手机实际出口。'));
     var quickLinks = el('div', 'pxs-quick-links');
     QUICK_LINKS.forEach(function (q) {
       var a = el('a', 'pxs-btn pxs-btn-ghost', q.name);
@@ -47714,13 +47695,14 @@
       a.title = q.group + '：' + q.url + '（新标签页，走当前节点出口）';
       quickLinks.appendChild(a);
     });
-    quickRow.appendChild(quickLinks);
-    statusBlock.appendChild(quickRow);
-    var verifyBox = el('div', 'pxs-pool'); verifyBox.style.marginTop = '8px'; statusBlock.appendChild(verifyBox);
+    quickBody.appendChild(quickLinks);
+    var verifyBox = el('div', 'pxs-pool');
+    verifyArea.appendChild(verifyBox); verifyArea.appendChild(quickFold);
     var verifying = false;
     verifyBtn.onclick = function () {
       if (verifying) return;
-      verifying = true; verifyBtn.disabled = true; verifyBtn.textContent = '正在读固定 IP…';
+      verifying = true; verifyBtn.disabled = true; verifyBtn.textContent = '验证中…';
+      verifyArea.style.display = '';
       verifyBox.innerHTML = '';
       var line = el('div'); line.style.flexDirection = 'column'; line.style.alignItems = 'stretch';
       var head = el('b', '', '正在读现在用的固定 IP…');
@@ -47729,7 +47711,7 @@
       fetchCurrentPin().then(function (cur) {
         if (!cur || !cur.pin) {
           head.textContent = '还没读到固定 IP';
-          detail.textContent = '先在上面选一颗设为固定 IP，再点「一键验证固定 IP」。';
+          detail.textContent = '先在备选池选一颗设为固定 IP，再点「验证」。';
           return null;
         }
         head.textContent = '固定 IP：' + cur.pin + '，正在测五站…';
@@ -47740,7 +47722,7 @@
         }).then(function (out) {
           if (!out) {
             head.textContent = '还没读到固定 IP';
-            detail.textContent = '先在上面选一颗设为固定 IP，再点「一键验证固定 IP」。';
+            detail.textContent = '先在备选池选一颗设为固定 IP，再点「验证」。';
             return;
           }
           if (out.verdict.full) line.className = 'main';
@@ -47754,7 +47736,7 @@
         head.textContent = '没测成';
         detail.textContent = '读固定 IP 或检测时出错（' + e.message + '），刷新面板重新登录再试。';
       }).finally(function () {
-        verifying = false; verifyBtn.disabled = false; verifyBtn.textContent = '一键验证固定 IP';
+        verifying = false; verifyBtn.disabled = false; verifyBtn.textContent = '验证';
       });
     };
     landingBtn.onclick = function () {
@@ -48037,15 +48019,17 @@
           daily.line.style.display = scopeSupported ? 'none' : '';
           scopeCtl.line.style.display = scopeSupported ? '' : 'none';
           if (scopeSupported) pin.hint.textContent =
-            '固定一颗美国 IP 当出口，坏了自动换备选池并记住。关掉回到轮着用，先走范围也不生效。';
+            '坏了自动换备选池并记住。关掉先走范围也不生效。';
           pin.disabled = false; daily.disabled = false; scopeCtl.disabled = false;
           alertKeep.disabled = false; aaaaBlock.disabled = false;
           note.textContent = '点选自动保存，不用点模块保存键；保存后等几分钟再测，不用更新订阅。';
+          statusReady = true; paintStatusBar();
           return cfg;
         });
     }
     function loadPin(cfgValue) {
       if (cfgValue != null) currentPoolRaw = cfgValue;
+      statusPoolCount = parsePoolList(currentPoolRaw).length; paintStatusBar();
       var input = document.getElementById('proxyIP');
       var poolId = normalizePoolId(cfgValue != null ? cfgValue : (input ? input.value : ''));
       return fetch('/admin/pin.json?pool=' + encodeURIComponent(poolId) + '&_t=' + Date.now(), { cache: 'no-store' })
@@ -48055,32 +48039,13 @@
           return r.json().then(function (d) { return { ok: r.ok, d: d }; });
         })
         .then(function (out) {
-          if (out.d && out.d.读取失败) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', '读取失败，不代表没设固定 IP，刷新再看')); poolBox.innerHTML = ''; poolFilterBox.innerHTML = ''; return; }
+          if (out.d && out.d.读取失败) { statusLine.classList.remove('pxs-loading'); statusLine.textContent = '固定 IP 读取失败，刷新再看'; poolBox.innerHTML = ''; poolFilterBox.innerHTML = ''; return; }
           var st = pickPinState(out.d, poolId);
           currentPinKey2 = st ? st.pin : null; currentPinVerified = !!(st && st.verified);
           if (exitInput.value) exitNote.textContent = currentPinKey2 ? classifyExit(currentPinKey2, exitInput.value).label : '';
           /* 当前锁定+备选池行统一带住宅 ASN 标签（与筛选行同口径）；
            * 映射缺失先标未知，查目录补标回来再重渲染同一份状态。 */
           function renderPinPool(asnMap) {
-            pinMain.innerHTML = '';
-            pinMain.appendChild(el('b', '', st ? st.pin : '还没记录（还没用过，或还没保存好）'));
-            var chEl = document.getElementById('pxsChannelPin');
-            if (chEl) { chEl.textContent = st ? st.pin : '还没设'; chEl.classList.remove('pxs-loading'); }
-            if (st) {
-              var pinGate = canPin(st.pin);
-              var pinAsn = asnLabelForEndpoint(st.pin, asnMap);
-              var pinEv = exitEvidenceOf(loadAiCache()[st.pin]);
-              var pinEp = parseEndpointKey(st.pin);
-              var pinExitLabel = pinEv && pinEp
-                ? classifyCandidateExit(pinEp.ip, pinEv.exit, pinEv.source || '目录实测').label
-                : pinGate.label;
-              pinMain.appendChild(badgeBox({ isCurrent: true,
-                exitKind: pinEv ? pinEv.kind : pinGate.kind,
-                asnKind: pinAsn.kind, verified: st.verified, pending: st.pending }));
-              pinMain.appendChild(el('span', 'pxs-note', ' ' + (st.verified ? '已验通' : '先用着·还没验通') + ' · ' + (st.pending ? '还没保存好' : '已保存') +
-                ' · ' + (pinGate.allowed ? pinExitLabel : pinGate.label + '，请换一颗出口稳的设为固定 IP') +
-                ' · ' + pinAsn.label));
-            }
             poolBox.innerHTML = '';
             var aiCache = loadAiCache(), cacheNow = Date.now();
             var poolRows = buildPoolView(cfgValue, st, asnMap, aiCache);
@@ -48090,6 +48055,7 @@
                 exitKind: r.exitKind, asnKind: r.asnKind, sunk: r.sunk,
                 sites: c ? c.sites : null, stale: c ? aiCacheStale(c, cacheNow) : false };
             };
+            statusPin = st ? st.pin : null; statusPoolCount = poolRows.length; paintStatusBar();
             poolSummary.textContent = poolRows.length + ' 颗 · 固定 ' +
               (st ? st.pin : '还没设') + ' · 备份 ' +
               poolRows.filter(function (r) { return r.role === '备份'; }).length +
@@ -48195,7 +48161,7 @@
               poolBox.appendChild(line);
             });
             if (!poolRows.length)
-              poolBox.appendChild(el('div', 'pxs-empty', '备选池是空的：展开后点「筛选 ProxyIP」补几颗，或在⑥高级里手动填。'));
+              poolBox.appendChild(el('div', 'pxs-empty', '备选池是空的：展开后点「筛选 ProxyIP」补几颗，或在⑤高级里手动填。'));
             else if (!poolBox.children.length)
               poolBox.appendChild(el('span', 'pxs-note', '这一类现在没有，点「全部」看全部。'));
             renderCachedAi(asnMap);
@@ -48216,7 +48182,7 @@
             if (n) renderPinPool(loadAsnMap());
           }).catch(function () { });
         })
-        .catch(function (e) { pinMain.innerHTML = ''; pinMain.appendChild(el('b', '', e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '这个功能还用不了（Worker 还没更新）')); });
+        .catch(function (e) { statusLine.classList.remove('pxs-loading'); statusLine.textContent = e && e.message === '会话过期' ? '会话过期，刷新面板重新登录' : '固定 IP 读不了（Worker 还没更新）'; });
     }
     global.__pxsRefreshPin = loadPin;
     load().then(function (cfg) { loadPin(cfg && cfg.反代 ? cfg.反代.PROXYIP : ''); }).catch(function (e) {
@@ -48246,6 +48212,7 @@
               (scopeSupported && st.scope !== wantScope) ||
               st.alertKeep !== wantAlertKeep || st.aaaaBlock !== wantAaaaBlock) throw new Error('回读不一致');
           syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock, wantScope);
+          paintStatusBar();
           note.textContent = '已保存：坏了自动换备份' + (wantPin ? '开' : '关') +
             (scopeSupported
               ? '、先走范围：' + (wantScope === '关' ? '关' : wantScope === 'AI网站' ? 'AI 网站先走固定出口' : '日常全部先走固定出口')
@@ -48259,16 +48226,17 @@
           return load().catch(function () {
             if (changed === scopeCtl && prevScope) scopeCtl.value = prevScope;
             else if (changed && 'checked' in changed) changed.checked = !changed.checked;
+            paintStatusBar();
             note.textContent = '开关没保存上，已恢复原样，线上配置没确认改动。';
           });
         })
         .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; scopeCtl.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false; });
     }
     pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
-    daily.btn.onclick = function () { if (!saving) { daily.checked = !daily.checked; save(daily); } };
+    daily.btn.onclick = function () { if (!saving) { daily.checked = !daily.checked; paintStatusBar(); save(daily); } };
     scopeCtl.btns.forEach(function (b) { b.onclick = function () {
       if (saving || scopeCtl.value === b.dataset.scope) return;
-      var prev = scopeCtl.value; scopeCtl.value = b.dataset.scope; save(scopeCtl, prev);
+      var prev = scopeCtl.value; scopeCtl.value = b.dataset.scope; paintStatusBar(); save(scopeCtl, prev);
     }; });
     alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; save(alertKeep); } };
     aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; save(aaaaBlock); } };
@@ -48279,7 +48247,7 @@
     var wrap = el('div', 'pxs-switches pxs-block');
     wrap.style.display = 'none';
     var title = el('div', 'pxs-block-title');
-    title.appendChild(el('span', 'pxs-num', '3'));
+    title.appendChild(el('span', 'pxs-num', '2'));
     title.appendChild(icon('list'));
     title.appendChild(el('b', '', 'AI 网站名单'));
     title.appendChild(el('span', 'pxs-save-tag', '改完点「保存名单」'));
