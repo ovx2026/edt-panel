@@ -46698,7 +46698,65 @@
     '.pxs-block-desc{margin:0 0 4px;font-size:13px;line-height:1.5;color:var(--text-secondary,#64748b)}',
     '.pxs-block-title b{flex:1;min-width:0;font-size:16px;font-weight:700;color:var(--text-primary,#1e293b)}',
     '.pxs-save-tag{flex:none;white-space:nowrap;font-size:11px;color:#c2410c;background:rgba(249,115,22,.12);border:1px solid rgba(249,115,22,.35);border-radius:999px;padding:2px 8px;font-weight:600}',
-    '.pxs-tools summary{cursor:pointer;color:var(--text-primary,#475569);font-size:14px;font-weight:600;padding:8px 0}'
+    '.pxs-tools summary{cursor:pointer;color:var(--text-primary,#475569);font-size:14px;font-weight:600;padding:8px 0}',
+    /* 设计令牌（2026-12-25 用户批评后落实）：间距4/8/12/16、圆角12/16、
+     * 字阶17/16/15/14/13/12、语义色 橙=锁定 灰=直连 绿=验通，一处定义全区引用 */
+    ':root{--pxs-lock:#f97316;--pxs-lock-deep:#c2410c;--pxs-direct:#94a3b8;--pxs-ok:#16a34a;--pxs-warn:#d97706;--pxs-bad:#dc2626;--pxs-ink:var(--text-primary,#1e293b);--pxs-sub:var(--text-secondary,#64748b);--pxs-line:rgba(100,116,139,.22);--pxs-soft:rgba(100,116,139,.06);--pxs-r1:12px;--pxs-r2:16px;--pxs-s1:4px;--pxs-s2:8px;--pxs-s3:12px;--pxs-s4:16px}',
+    '.pxs-icon{flex:none;display:inline-flex;width:18px;height:18px;color:var(--pxs-lock)}',
+    '.pxs-icon svg{width:18px;height:18px}',
+    '.pxs-block-adv .pxs-icon{color:var(--pxs-warn)}',
+    /* 锁定通道示意：入口→固定IP→AI网站橙线，日常直连灰虚线绕行 */
+    '.pxs-channel{margin:var(--pxs-s2) 0 var(--pxs-s3);padding:var(--pxs-s3);border:1px solid var(--pxs-line);border-radius:var(--pxs-r1);background:var(--pxs-soft);box-sizing:border-box}',
+    '.pxs-channel-row{display:flex;align-items:center;gap:var(--pxs-s2)}',
+    '.pxs-node{flex:none;text-align:center;font-size:12px;font-weight:600;color:var(--pxs-ink);line-height:1.35}',
+    '.pxs-node .pxs-icon{display:flex;margin:0 auto 2px;color:var(--pxs-sub)}',
+    '.pxs-node-lock{flex:1;min-width:0;padding:6px 8px;border:1.5px solid var(--pxs-lock);border-radius:var(--pxs-r1);background:rgba(249,115,22,.08)}',
+    '.pxs-node-lock .pxs-icon{color:var(--pxs-lock)}',
+    '.pxs-node-lock b{display:block;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--pxs-lock-deep);word-break:break-all}',
+    '.pxs-wire{flex:1;min-width:14px;height:3px;border-radius:2px;background:linear-gradient(90deg,var(--pxs-lock),#ff9a3d)}',
+    '.pxs-bypass{display:flex;align-items:center;gap:var(--pxs-s2);margin-top:var(--pxs-s2);font-size:12px;color:var(--pxs-sub)}',
+    '.pxs-bypass-line{flex:1;border-top:2px dashed var(--pxs-direct)}',
+    '.pxs-legend{margin-top:var(--pxs-s2);font-size:12px;color:var(--pxs-sub)}',
+    '.pxs-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 8px;vertical-align:0}',
+    /* 按压反馈与触控目标 */
+    '.pxs-btn,.pxs-seg,.pxs-chip,.pxs-check-row,.pxs-pool-head,.pxs-tools summary,.pxs-fold>summary{transition:transform .12s,background .15s,border-color .15s;-webkit-tap-highlight-color:transparent}',
+    '.pxs-btn:active,.pxs-seg:active,.pxs-chip:active{transform:scale(.97)}',
+    '.pxs-check-row:active{transform:scale(.99)}',
+    '.pxs-btn{min-height:40px}.pxs-seg{min-height:40px}.pxs-chip{min-height:40px;padding:6px 12px}',
+    '.pxs-check-row{min-height:48px}.pxs-pool-head{min-height:40px}',
+    '.pxs-quick-links a{min-height:40px;display:flex;align-items:center;justify-content:center}',
+    '.pxs-tools summary,.pxs-fold>summary{min-height:40px;display:flex;align-items:center;cursor:pointer;list-style:none}',
+    '.pxs-tools summary::-webkit-details-marker,.pxs-fold>summary::-webkit-details-marker{display:none}',
+    '.pxs-toggle{width:56px;height:40px}.pxs-toggle::after{top:5px;left:5px;width:30px;height:30px}',
+    '.pxs-toggle[aria-checked=true]::after{left:21px}',
+    '.pxs-btn:focus-visible,.pxs-seg:focus-visible,.pxs-chip:focus-visible,.pxs-toggle:focus-visible{outline:2px solid var(--pxs-lock);outline-offset:2px}',
+    /* 折叠子区（名单低频/实测出口/高级） */
+    '.pxs-fold{margin-top:var(--pxs-s2);border:1px solid var(--pxs-line);border-radius:var(--pxs-r1);padding:0 var(--pxs-s3);background:var(--pxs-soft);box-sizing:border-box}',
+    '.pxs-fold>summary{font-size:14px;font-weight:600;color:var(--pxs-ink);gap:var(--pxs-s2)}',
+    '.pxs-fold>summary .pxs-fold-arrow{margin-left:auto}',
+    '.pxs-fold[open]>summary .pxs-fold-arrow{transform:rotate(90deg)}',
+    '.pxs-fold-body{padding:0 0 var(--pxs-s3)}',
+    '.pxs-exit-fold{margin-top:var(--pxs-s2)}',
+    /* 高级区：上游控件收进来后的紧凑排版（只显示，不改逻辑） */
+    '.pxs-adv-wrap{margin-top:var(--pxs-s3)}',
+    '.pxs-block.collapsed .pxs-adv-body{display:none}',
+    '.pxs-adv-warn{display:flex;gap:var(--pxs-s2);align-items:flex-start;margin:var(--pxs-s2) 0;padding:10px var(--pxs-s3);border:1px solid rgba(217,119,6,.45);border-radius:var(--pxs-r1);background:rgba(217,119,6,.08);font-size:13px;line-height:1.55;color:var(--pxs-ink)}',
+    '.pxs-adv-warn .pxs-icon{color:var(--pxs-warn);margin-top:1px}',
+    '.pxs-adv-body .form-group{margin:0 0 var(--pxs-s3)}',
+    '.pxs-adv-body label{font-size:14px;font-weight:600;color:var(--pxs-ink)}',
+    '.pxs-adv-body input[type=text],.pxs-adv-body select{min-height:40px!important;padding:9px 12px!important;font-size:14px!important;border-radius:var(--pxs-r1)!important;box-sizing:border-box;background:var(--bg-primary,#fff);color:var(--pxs-ink);border:1px solid var(--pxs-line)}',
+    '.pxs-adv-body input[type=checkbox]{width:20px!important;height:20px!important;flex:none!important;padding:0!important;accent-color:var(--pxs-lock);appearance:auto!important;-webkit-appearance:auto!important;vertical-align:-4px}',
+    '.pxs-adv-body .checkbox-group{display:flex;align-items:center;gap:var(--pxs-s2);min-height:40px}',
+    '.pxs-adv-body .module-footer{margin-top:var(--pxs-s3)}',
+    '.pxs-adv-body .btn{min-height:40px}',
+    /* 设固定主次：池行主入口橙色实心，逐个测行次入口描边 */
+    '.pxs-btn-pin-main{background:linear-gradient(135deg,#ff9a3d,var(--pxs-lock));color:#fff;border:0;box-shadow:0 4px 14px rgba(249,115,22,.3)}',
+    /* 四态：加载/空/错误/禁用 */
+    '.pxs-loading{animation:pxsPulse 1.2s ease-in-out infinite;color:var(--pxs-sub)}',
+    '@keyframes pxsPulse{0%,100%{opacity:.45}50%{opacity:1}}',
+    '.pxs-empty{padding:var(--pxs-s3);border:1.5px dashed var(--pxs-line);border-radius:var(--pxs-r1);font-size:13px;line-height:1.55;color:var(--pxs-sub);text-align:center}',
+    '.pxs-error{color:var(--pxs-bad)!important}',
+    '.pxs-btn:disabled,.pxs-seg:disabled,.pxs-chip:disabled,.pxs-toggle:disabled{opacity:.45;cursor:not-allowed;transform:none}'
   ].join('');
   function injectCss() {
     if (document.getElementById('pxsStyle')) return;
@@ -46707,6 +46765,24 @@
   }
   function el(tag, cls, text) { var e = document.createElement(tag);
     if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  /* 内嵌 SVG 小图标（不用 emoji 凑数）：锁=锁定 名单 池 工具 警告 入口 网站 */
+  var ICONS = {
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/>',
+    pool: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
+    wrench: '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/>',
+    warn: '<path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4M12 17.5v.5"/>',
+    gauge: '<path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><path d="M2 20h20"/>',
+    route: '<circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h6a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6"/>',
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>'
+  };
+  function icon(name) {
+    var s = el('span', 'pxs-icon'); s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || '') + '</svg>';
+    return s;
+  }
   /* 徽标渲染：只补充一排徽标，原有文字/布局/按钮原样保留 */
   function renderBadges(box, row) {
     box.innerHTML = '';
@@ -47455,18 +47531,19 @@
     var wrap = el('div', 'pxs-switch-wrap'); wrap.id = 'proxyipSwitchWrap';
     /* 第一期只重排显示：六块路标+标题标保存方式，控件/事件/保存接口原样，
      * 只是 append 到不同块容器；③AI名单由 mountAiList 插到④之前。 */
-    function makeBlock(title, tag) {
+    function makeBlock(title, tag, iconName) {
       var b = el('div', 'pxs-block');
       var h = el('div', 'pxs-block-title');
       var m = title.match(/^([①②③④⑤⑥])\s*(.*)$/);
       if (m) { h.appendChild(el('span', 'pxs-num', '①②③④⑤⑥'.indexOf(m[1]) + 1)); title = m[2]; }
+      if (iconName) h.appendChild(icon(iconName));
       h.appendChild(el('b', '', title));
       if (tag) h.appendChild(el('span', 'pxs-save-tag', tag));
       b.appendChild(h); wrap.appendChild(b); return b;
     }
-    var statusBlock = makeBlock('① 现在状态', '只看，不用保存');
-    var scopeBlock = makeBlock('② 先走范围与开关', '点选自动保存');
-    var poolBlock = makeBlock('④ 备选池（备份）', '设为固定 IP / 删除即时生效');
+    var statusBlock = makeBlock('① 现在状态', '只看，不用保存', 'gauge');
+    var scopeBlock = makeBlock('② 先走范围与开关', '点选自动保存', 'route');
+    var poolBlock = makeBlock('④ 备选池（备份）', '设为固定 IP / 删除即时生效', 'pool');
     poolBlock.id = 'proxyipPoolBlock';
     var poolSummary = el('p', 'pxs-pool-summary', '读取中…');
     poolBlock.appendChild(poolSummary);
@@ -47489,13 +47566,43 @@
     var expandedPoolRows = {};
     var screenBtn0 = document.getElementById('proxyipScreenBtn');
     if (screenBtn0) poolBody.appendChild(screenBtn0);
-    var toolsBlock = makeBlock('⑤ 工具', '点开再用');
+    var toolsBlock = makeBlock('⑤ 查问题', '点开再用', 'wrench');
     var toolsDetails = el('details', 'pxs-tools');
     toolsDetails.appendChild(el('summary', '', '出口核对 / 查落地出口（低频，点开）'));
+    toolsDetails.appendChild(el('p', 'pxs-note',
+      '一键验证在①现在状态，逐个测在④备选池；这里只放排查用的两件。'));
     toolsBlock.appendChild(toolsDetails);
-    var advBlock = makeBlock('⑥ 高级（上游原有）', '改完点模块保存键'); advBlock.classList.add('pxs-block-adv');
-    advBlock.appendChild(el('span', 'pxs-note',
-      '自动获取、代理协议、全局代理和 PROXYIP 输入框都在本模块上方，平时不用动，改完点模块保存键。'));
+    var advBlock = makeBlock('⑥ 高级 / 一次性设置', '改完点模块保存键', 'warn');
+    advBlock.classList.add('pxs-block-adv'); advBlock.classList.add('collapsed');
+    var advArrow = el('span', 'pxs-fold-arrow', '▸');
+    advBlock.querySelector('.pxs-block-title').appendChild(advArrow);
+    advBlock.querySelector('.pxs-block-title').style.cursor = 'pointer';
+    advBlock.querySelector('.pxs-block-title').setAttribute('aria-expanded', 'false');
+    advBlock.querySelector('.pxs-block-title').onclick = function () {
+      var open = advBlock.classList.toggle('collapsed') === false;
+      advBlock.querySelector('.pxs-block-title').setAttribute('aria-expanded', open ? 'true' : 'false');
+      advArrow.style.transform = open ? 'rotate(90deg)' : '';
+    };
+    var advBody = el('div', 'pxs-adv-body'); advBlock.appendChild(advBody);
+    var advWarn = el('div', 'pxs-adv-warn');
+    advWarn.appendChild(icon('warn'));
+    advWarn.appendChild(el('span', '',
+      '改这里会换出口 / 池子：自动获取、选国别预设、全局代理、切「其他代理」都会让锁定失效。平时别动，改完点下面的模块保存键。'));
+    advBody.appendChild(advWarn);
+    /* 上游打架项真收进高级折叠：只搬 DOM 节点（id/事件/保存逻辑原样），
+     * 高级块放在 proxyIPSection 外（见 section.appendChild(wrap) 后），
+     * 切「其他代理」时固定出口区隐藏、高级区仍在，能切回来。 */
+    function collectUpstream() {
+      var mode = document.getElementById('proxyMode');
+      var input = document.getElementById('proxyIP');
+      var other = document.getElementById('otherProxySection');
+      var saveBtn = document.getElementById('saveProxyBtn');
+      [mode && mode.closest('.form-group'),
+       input && input.closest('.form-group'),
+       other,
+       saveBtn && saveBtn.closest('.module-footer')
+      ].forEach(function (n) { if (n && !advBody.contains(n)) advBody.appendChild(n); });
+    }
     function makeSwitch(id, label, hint) {
       var line = el('div', 'pxs-switch');
       var btn = el('button', 'pxs-toggle'); btn.type = 'button'; btn.id = id;
@@ -47549,9 +47656,32 @@
       '堵住 IPv6 出口，免得出口偷偷变成 IPv6、AI 不认。');
     [scopeCtl.line, daily.line, pin.line, alertKeep.line, aaaaBlock.line]
       .forEach(function (n) { scopeBlock.appendChild(n); });
+    /* 锁定通道示意：橙线=先走固定出口，灰虚线=日常直连绕行 */
+    var channel = el('div', 'pxs-channel');
+    var chRow = el('div', 'pxs-channel-row');
+    var n1 = el('div', 'pxs-node'); n1.appendChild(icon('phone')); n1.appendChild(el('span', '', '你的节点'));
+    var n2 = el('div', 'pxs-node pxs-node-lock'); n2.appendChild(icon('lock'));
+    var chPin = el('b', 'pxs-loading', '读取中…'); chPin.id = 'pxsChannelPin'; n2.appendChild(chPin);
+    n2.appendChild(el('span', '', '固定 IP（美国出口）'));
+    var n3 = el('div', 'pxs-node'); n3.appendChild(icon('globe')); n3.appendChild(el('span', '', 'AI 网站'));
+    chRow.appendChild(n1); chRow.appendChild(el('div', 'pxs-wire'));
+    chRow.appendChild(n2); chRow.appendChild(el('div', 'pxs-wire')); chRow.appendChild(n3);
+    channel.appendChild(chRow);
+    var bypass = el('div', 'pxs-bypass');
+    bypass.appendChild(el('span', '', '日常网站'));
+    bypass.appendChild(el('div', 'pxs-bypass-line'));
+    bypass.appendChild(el('span', '', '直接连（AI 档时）'));
+    channel.appendChild(bypass);
+    var legend = el('div', 'pxs-legend');
+    legend.innerHTML = '<i style="background:var(--pxs-lock)"></i>锁定通道' +
+      '<i style="background:var(--pxs-direct)"></i>直连' +
+      '<i style="background:var(--pxs-ok)"></i>验通';
+    channel.appendChild(legend);
+    statusBlock.appendChild(channel);
     var pinBox = el('div', 'pxs-pin'); pinBox.id = 'proxyipPinStatus';
     pinBox.appendChild(el('span', 'pxs-note', '现在用的固定 IP（美国出口）'));
-    var pinMain = el('div', 'pxs-pin-main'); pinMain.appendChild(el('b', '', '读取中…')); pinBox.appendChild(pinMain);
+    var pinMain = el('div', 'pxs-pin-main');
+    var pinLoading = el('b', 'pxs-loading', '读取中…'); pinMain.appendChild(pinLoading); pinBox.appendChild(pinMain);
     statusBlock.appendChild(pinBox);
     var poolFilterBox = el('div', 'pxs-filters'); poolFilterBox.id = 'proxyipPoolFilters'; poolBody.appendChild(poolFilterBox);
     var poolBox = el('div', 'pxs-pool'); poolBox.id = 'proxyipPoolList'; poolBody.appendChild(poolBox);
@@ -47714,6 +47844,7 @@
             : (v.full ? '设为固定 IP（五站真全通）'
               : (v.allOk ? '设为固定 IP（只连上门·不算全通）' : '设为固定 IP')));
         pinBtn.type = 'button'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
+        pinBtn.title = '次入口：测完顺手设；主入口在备选池行里';
         pinBtn.disabled = !gate.allowed;
         pinBtn.onclick = function () {
           setPin(r.endpoint, v.full && !aiCacheStale(r, Date.now()), pinBtn);
@@ -47747,9 +47878,17 @@
         var exitIn = el('input', 'pxs-input'); exitIn.style.width = '180px';
         exitIn.placeholder = '实测出口（可选）';
         exitIn.title = '填 IP 检测站看到的出口 IP，当场判单一出口/IPv6出口/NAT池跳变；不合格禁设锁定';
+        /* 实测出口框去重：主入口在筛选弹窗，这里折叠次要处（接口不动） */
+        var exitFold = el('details', 'pxs-fold pxs-exit-fold');
+        var exitSum = el('summary', '', '填实测出口（可选）');
+        exitSum.appendChild(el('span', 'pxs-fold-arrow', '▸'));
+        exitFold.appendChild(exitSum);
+        var exitFoldBody = el('div', 'pxs-fold-body'); exitFold.appendChild(exitFoldBody);
+        exitFoldBody.appendChild(exitIn);
         var pinBtn = el('button', 'pxs-btn pxs-btn-ghost', '设为固定 IP'); pinBtn.type = 'button';
         pinBtn.style.display = 'none'; pinBtn.style.padding = '6px 14px'; pinBtn.style.alignSelf = 'flex-start';
-        line.appendChild(head); line.appendChild(badges); line.appendChild(detail); line.appendChild(exitIn); line.appendChild(pinBtn);
+        pinBtn.title = '次入口：测完顺手设；主入口在备选池行里';
+        line.appendChild(head); line.appendChild(badges); line.appendChild(detail); line.appendChild(exitFold); line.appendChild(pinBtn);
         aiBox.appendChild(line);
         rowEls[ep] = { line: line, score: score, detail: detail, badges: badges, pinBtn: pinBtn, exitIn: exitIn, gate: gate, asnKind: asnInfo.kind, asnLabel: asnLabel };
         if (gate.allowed) toTest.push(ep); else skipped.push(ep);
@@ -47869,6 +48008,10 @@
     };
     var note = el('span', 'pxs-note', '开关读取中…'); scopeBlock.appendChild(note);
     section.appendChild(wrap);
+    /* 高级块移到 proxyIPSection 外、紧跟其后：切其他代理时仍可见可切回 */
+    advBlock.classList.add('pxs-adv-wrap');
+    if (section.parentNode) section.parentNode.insertBefore(advBlock, section.nextSibling);
+    collectUpstream();
     var saving = false;
     var scopeSupported = false;
     function load() {
@@ -47921,6 +48064,8 @@
           function renderPinPool(asnMap) {
             pinMain.innerHTML = '';
             pinMain.appendChild(el('b', '', st ? st.pin : '还没记录（还没用过，或还没保存好）'));
+            var chEl = document.getElementById('pxsChannelPin');
+            if (chEl) { chEl.textContent = st ? st.pin : '还没设'; chEl.classList.remove('pxs-loading'); }
             if (st) {
               var pinGate = canPin(st.pin);
               var pinAsn = asnLabelForEndpoint(st.pin, asnMap);
@@ -47984,7 +48129,7 @@
               /* 备选每行直接设锁定：点一颗换一颗，不用先全池检测；
                * setpin 服务端复核探针，不过降级暂定·未验通（回报明说） */
               var bs = pinButtonState(r.endpoint, isCurrent);
-              var rowPinBtn = el('button', 'pxs-btn pxs-btn-ghost', bs.label);
+              var rowPinBtn = el('button', 'pxs-btn pxs-btn-pin-main', bs.label);
               rowPinBtn.type = 'button'; rowPinBtn.disabled = bs.disabled;
               rowPinBtn.style.flex = 'none';
               rowPinBtn.title = bs.disabled ? bs.label
@@ -48049,7 +48194,9 @@
               actions.appendChild(delBtn);
               poolBox.appendChild(line);
             });
-            if (poolRows.length && !poolBox.children.length)
+            if (!poolRows.length)
+              poolBox.appendChild(el('div', 'pxs-empty', '备选池是空的：展开后点「筛选 ProxyIP」补几颗，或在⑥高级里手动填。'));
+            else if (!poolBox.children.length)
               poolBox.appendChild(el('span', 'pxs-note', '这一类现在没有，点「全部」看全部。'));
             renderCachedAi(asnMap);
           }
@@ -48133,11 +48280,25 @@
     wrap.style.display = 'none';
     var title = el('div', 'pxs-block-title');
     title.appendChild(el('span', 'pxs-num', '3'));
+    title.appendChild(icon('list'));
     title.appendChild(el('b', '', 'AI 网站名单'));
     title.appendChild(el('span', 'pxs-save-tag', '改完点「保存名单」'));
     wrap.appendChild(title);
     wrap.appendChild(el('p', 'pxs-block-desc', '勾上的组先走固定出口。改完保存约 60 秒生效，不用更新订阅。'));
     var body = el('div'); wrap.appendChild(body);
+    body.appendChild(el('p', 'pxs-note pxs-loading', '读取名单中…'));
+    /* 低频折叠态记在闭包里，render 重建不重置 */
+    var aiFoldOpen = { add: false, adv: false };
+    function makeAiFold(key, label) {
+      var d = el('details', 'pxs-fold pxs-ai-fold');
+      if (aiFoldOpen[key]) d.open = true;
+      var sum = el('summary', '', label);
+      sum.appendChild(el('span', 'pxs-fold-arrow', '▸'));
+      d.appendChild(sum);
+      var fb = el('div', 'pxs-fold-body'); d.appendChild(fb);
+      d.addEventListener('toggle', function () { aiFoldOpen[key] = d.open; });
+      return { fold: d, body: fb };
+    }
     var note = el('span', 'pxs-note', ''); wrap.appendChild(note);
     var poolBlockEl = document.getElementById('proxyipPoolBlock');
     if (poolBlockEl && poolBlockEl.parentNode) poolBlockEl.parentNode.insertBefore(wrap, poolBlockEl);
@@ -48148,6 +48309,8 @@
       if (!state) return;
       if (state.broken) body.appendChild(el('p', 'pxs-warn',
         '配置里的名单字段损坏，当前按内置默认名单走。保存一次即可修复。'));
+      if (!state.effective.length) body.appendChild(el('div', 'pxs-empty',
+        '名单现在是空的：AI 档下没有网站先走固定出口。勾上上面的组，或恢复默认。'));
       AI_LIST_GROUPS.forEach(function (g) {
         var on = g.domains.every(function (d) { return state.effective.indexOf(d) >= 0; });
         var row = el('label', 'pxs-check-row' + (on ? ' on' : ''));
@@ -48190,23 +48353,27 @@
         };
         row.appendChild(delBtn); body.appendChild(row);
       });
+      var foldAdd = makeAiFold('add', '加域名 / 测域名（低频）');
+      body.appendChild(foldAdd.fold);
       var addInput = document.createElement('textarea');
       addInput.rows = 2; addInput.className = 'pxs-textarea';
       addInput.placeholder = '加域名，一行一个或整段粘贴（带 https://、路径、端口会自动清洗）';
-      body.appendChild(addInput);
+      foldAdd.body.appendChild(addInput);
       var testInput = document.createElement('input');
       testInput.type = 'text'; testInput.className = 'pxs-input-wide';
       testInput.placeholder = '测一个域名走不走固定出口，如 perplexity.ai';
-      body.appendChild(testInput);
-      var testOut = el('p', 'pxs-warn', ''); body.appendChild(testOut);
+      foldAdd.body.appendChild(testInput);
+      var testOut = el('p', 'pxs-warn', ''); foldAdd.body.appendChild(testOut);
       testInput.oninput = function () { testOut.textContent = testInput.value ? testAiDomain(testInput.value, state).note : ''; };
+      var foldAdv = makeAiFold('adv', '备份 / 对照 / 恢复默认（几乎不用）');
+      body.appendChild(foldAdv.fold);
       var backup = document.createElement('textarea');
       backup.rows = 3; backup.className = 'pxs-textarea';
       backup.value = exportAiListText(state);
       backup.placeholder = '名单备份文本（导出/导入，+加 -删）';
-      body.appendChild(backup);
+      foldAdv.body.appendChild(backup);
       var cmp = compareAiListWithXiaoman(state.effective);
-      body.appendChild(el('p', 'pxs-note',
+      foldAdv.body.appendChild(el('p', 'pxs-note',
         '与 xiaoman 名单对照（只提示，不自动同步）：' +
         (cmp.onlyXiaoman.length ? 'xiaoman 有、这里没走：' + cmp.onlyXiaoman.join('、') + '。' : 'xiaoman 的这里都走。') +
         (cmp.onlyHere.length ? '这里走、xiaoman 没有：' + cmp.onlyHere.join('、') + '。' : '')));
@@ -48260,7 +48427,8 @@
         note.textContent = '已导入到编辑区，点保存名单才写进配置。' +
           (imp.bad.length ? '没认的行：' + imp.bad.join('、') : '');
       };
-      row2.appendChild(saveBtn); row2.appendChild(restoreBtn); row2.appendChild(importBtn);
+      foldAdv.body.appendChild(restoreBtn); foldAdv.body.appendChild(importBtn);
+      row2.appendChild(saveBtn);
       body.appendChild(row2);
     }
     Promise.all([
@@ -48296,6 +48464,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
 })(typeof window !== 'undefined' ? window : this);
+
 </script>
 </body>
 
