@@ -45692,19 +45692,39 @@
    * （源站告警只换本次连接、不驱逐锁定）；AAAA 拦截默认开为本地候选建议值，
    * 待用户最终拍板。面板已保存的显式 false 不会被默认值覆盖，须手动打开。
    * 保存后等几分钟同步完再测（刚改完就测，出口可能还是旧的）。旧配置残留的池优先字段写入时顺手清掉。 */
-  function readSwitchState(cfg) {
+  var SCOPE_VALUES = ['关', 'AI网站', '日常全部'];
+  /* 认版本：新版 Worker 的 pin.json 开关里带先走范围，旧版没有。
+   * 拉取失败/字段缺失/值不合法一律判不支持，回落老开关，绝不显示假档。 */
+  function scopeSupportedByPin(pinData) {
+    return !!(pinData && typeof pinData === 'object' && pinData.开关 &&
+      SCOPE_VALUES.indexOf(pinData.开关.先走范围) >= 0);
+  }
+  function readSwitchState(cfg, scopeSupported) {
     var r = (cfg && typeof cfg === 'object' && cfg.反代 && typeof cfg.反代 === 'object') ? cfg.反代 : {};
+    /* 三档当前值以配置为准：新键优先，无新键按旧布尔映射（true→日常全部，
+     * false/未设→关），与 Worker 侧解析口径一致，不自动变 AI 档。 */
+    var scope = SCOPE_VALUES.indexOf(r.先走范围) >= 0 ? r.先走范围
+      : (r.日常先走锁定 === true ? '日常全部' : '关');
     return { pin: typeof r.钉住 === 'boolean' ? r.钉住 : true,
-      daily: typeof r.日常先走锁定 === 'boolean' ? r.日常先走锁定 : true,
+      daily: scopeSupported ? scope !== '关'
+        : (typeof r.日常先走锁定 === 'boolean' ? r.日常先走锁定 : true),
+      scope: scope,
       alertKeep: typeof r.告警不驱逐 === 'boolean' ? r.告警不驱逐 : true,
       aaaaBlock: typeof r.AAAA拦截 === 'boolean' ? r.AAAA拦截 : true };
   }
-  function applySwitchState(cfg, pin, daily, alertKeep, aaaaBlock) {
+  function applySwitchState(cfg, pin, daily, alertKeep, aaaaBlock, scope) {
     if (!cfg || typeof cfg !== 'object') cfg = {};
     if (!cfg.反代 || typeof cfg.反代 !== 'object') cfg.反代 = {};
     cfg.反代.钉住 = !!pin;
-    cfg.反代.日常先走锁定 = typeof daily === 'boolean' ? daily
-      : (typeof cfg.反代.日常先走锁定 === 'boolean' ? cfg.反代.日常先走锁定 : true);
+    if (SCOPE_VALUES.indexOf(scope) >= 0) {
+      cfg.反代.先走范围 = scope;
+      cfg.反代.日常先走锁定 = scope !== '关'; /* 旧键同步写，回滚旧版仍可读 */
+    } else {
+      /* 老开关路径不写先走范围键；已有值保留不动（pin 拉取失败回落时
+       * 保存其他开关不能把已设的 AI 档抹掉）。 */
+      cfg.反代.日常先走锁定 = typeof daily === 'boolean' ? daily
+        : (typeof cfg.反代.日常先走锁定 === 'boolean' ? cfg.反代.日常先走锁定 : true);
+    }
     cfg.反代.告警不驱逐 = typeof alertKeep === 'boolean' ? alertKeep
       : (typeof cfg.反代.告警不驱逐 === 'boolean' ? cfg.反代.告警不驱逐 : true);
     cfg.反代.AAAA拦截 = typeof aaaaBlock === 'boolean' ? aaaaBlock
@@ -46417,11 +46437,12 @@
       ms: typeof d.ms === 'number' ? d.ms : null };
   }
   /* 开关同步进面板内存配置：currentConfig/反代 未初始化也要建，防 saveProxy 全量保存覆盖刚存的开关 */
-  function syncSwitchToCurrent(globalObj, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock) {
+  function syncSwitchToCurrent(globalObj, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock, wantScope) {
     if (!globalObj.currentConfig || typeof globalObj.currentConfig !== 'object') globalObj.currentConfig = {};
     if (!globalObj.currentConfig.反代 || typeof globalObj.currentConfig.反代 !== 'object') globalObj.currentConfig.反代 = {};
     globalObj.currentConfig.反代.钉住 = wantPin;
     if (typeof wantDaily === 'boolean') globalObj.currentConfig.反代.日常先走锁定 = wantDaily;
+    if (SCOPE_VALUES.indexOf(wantScope) >= 0) globalObj.currentConfig.反代.先走范围 = wantScope;
     if (typeof wantAlertKeep === 'boolean') globalObj.currentConfig.反代.告警不驱逐 = wantAlertKeep;
     if (typeof wantAaaaBlock === 'boolean') globalObj.currentConfig.反代.AAAA拦截 = wantAaaaBlock;
     delete globalObj.currentConfig.反代.池优先;
@@ -46430,7 +46451,7 @@
   var api = { normalizeAsn: normalizeAsn, classifyAsn: classifyAsn, annotateAsn: annotateAsn, asnTier: asnTier,
     normalizeAsnMap: normalizeAsnMap, collectAsnEntries: collectAsnEntries, mergeAsnMap: mergeAsnMap,
     asnEntriesFromDirectory: asnEntriesFromDirectory, asnLabelForIp: asnLabelForIp,
-    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, missingExitEndpoints: missingExitEndpoints, directoryExitRows: directoryExitRows, mergeExitEvidence: mergeExitEvidence, planExitBackfill: planExitBackfill, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState,
+    asnLabelForEndpoint: asnLabelForEndpoint, missingAsnIps: missingAsnIps, US_RESIDENTIAL_ASN: US_RESIDENTIAL_ASN, US_RESIDENTIAL_ASN_META: US_RESIDENTIAL_ASN_META, protectHealthyPin: protectHealthyPin, parseEndpointKey: parseEndpointKey, summarizeTier: summarizeTier, classifyExit: classifyExit, classifyCandidateExit: classifyCandidateExit, annotateExit: annotateExit, canPin: canPin, exitTier: exitTier, KNOWN_EXIT_SAMPLES: KNOWN_EXIT_SAMPLES, parseLandingCheck: parseLandingCheck, checkPoolIps: checkPoolIps, AI_TARGETS: AI_TARGETS, QUICK_LINKS: QUICK_LINKS, aiVerdict: aiVerdict, compareAiRows: compareAiRows, verifyFixedIp: verifyFixedIp, fixedIpSiteLine: fixedIpSiteLine, fixedIpSummary: fixedIpSummary, FULL_GATE_KEY: FULL_GATE_KEY, parseFullGate: parseFullGate, fullGateReason: fullGateReason, fullGateNoneNote: fullGateNoneNote, applyFullGate: applyFullGate, SCREEN_MODE_KEY: SCREEN_MODE_KEY, SCREEN_MODES: SCREEN_MODES, parseScreenMode: parseScreenMode, screenModeGate: screenModeGate, screenNoneNote: screenNoneNote, normalizeAiCheckCache: normalizeAiCheckCache, mergeAiCheckCache: mergeAiCheckCache, normalizeExitEvidence: normalizeExitEvidence, exitEvidenceOf: exitEvidenceOf, cacheRowsFromScreenResults: cacheRowsFromScreenResults, missingExitEndpoints: missingExitEndpoints, directoryExitRows: directoryExitRows, mergeExitEvidence: mergeExitEvidence, planExitBackfill: planExitBackfill, aiCacheLabel: aiCacheLabel, aiCacheStale: aiCacheStale, pinButtonState: pinButtonState, badgesForRow: badgesForRow, matchesBadgeFilter: matchesBadgeFilter, badgeFilterCounts: badgeFilterCounts, POOL_BADGE_FILTERS: POOL_BADGE_FILTERS, MODAL_BADGE_FILTERS: MODAL_BADGE_FILTERS, AI_CACHE_KEY: AI_CACHE_KEY, AI_CACHE_STALE_MS: AI_CACHE_STALE_MS, syncSwitchToCurrent: syncSwitchToCurrent, parsePoolList: parsePoolList, buildPoolView: buildPoolView, removeFromPool: removeFromPool, deleteButtonState: deleteButtonState, checkAiSites: checkAiSites, AI_SITES: AI_SITES, normalizePoolId: normalizePoolId, pickPinState: pickPinState, buildCustomCheckUrl: buildCustomCheckUrl, parseCustomCheckResponse: parseCustomCheckResponse, isLayerFault: isLayerFault, isBackendFault: isBackendFault, countBackendFaults: countBackendFaults, pickDiverse: pickDiverse, isResidentialCandidate: isResidentialCandidate, countUsable: countUsable, planScreenRounds: planScreenRounds, nextOtherBatchSize: nextOtherBatchSize, directScreenItems: directScreenItems, readSwitchState: readSwitchState, applySwitchState: applySwitchState, SCOPE_VALUES: SCOPE_VALUES, scopeSupportedByPin: scopeSupportedByPin,
     filterCandidates: filterCandidates, sortResults: sortResults,
     EXTRA_SOURCES: EXTRA_SOURCES, parseIpListText: parseIpListText,
     parseDohAnswers: parseDohAnswers, directoryExitState: directoryExitState,
@@ -47250,7 +47271,7 @@
       var text = el('div'); text.appendChild(el('b', '', label));
       text.appendChild(el('small', '', hint));
       line.appendChild(btn); line.appendChild(text); wrap.appendChild(line);
-      return { btn: btn,
+      return { btn: btn, line: line, hint: text.children[1],
         get checked() { return btn.getAttribute('aria-checked') === 'true'; },
         set checked(v) { btn.setAttribute('aria-checked', v ? 'true' : 'false'); },
         set disabled(v) { btn.disabled = !!v; } };
@@ -47259,6 +47280,37 @@
       '选一颗美国 IP 当固定出口，AI 看到的就是美国。它坏了，自动换备选池（备份）里的，并记住新的一颗。关掉就回到原版轮着用，下面「日常先走固定出口」也不生效。');
     var daily = makeSwitch('proxyipDailySwitch', '日常先走固定出口（默认开）',
       '平时上网先走上面那颗固定美国 IP，出口不跳来跳去。固定 IP 坏了换备份顶上，备份也坏就直接连。关掉则先直接连、连不上才用池子里的，出口会跳，AI 可能不认美国。');
+    /* 先走范围三档单选：默认藏起，load() 认版本确认新版 Worker 才显示，
+     * 同时藏掉老「日常先走」开关，免得误拨覆盖 AI 档。 */
+    var scopeCtl = (function () {
+      var line = el('div', 'pxs-switch'); line.id = 'proxyipScopeLine'; line.style.display = 'none';
+      var text = el('div');
+      text.appendChild(el('b', '', '先走固定出口的范围'));
+      text.appendChild(el('small', '', '关：先直接连，连不上才用池子里的。AI 网站先走：只有 ChatGPT、Claude、Gemini 这类 AI 网站先走固定美国 IP，平时上网直接连。日常全部先走：所有网站都先走固定 IP，出口不跳，但每条连接都拨那颗 IP。固定 IP 坏了换备份顶上，备份也坏就直接连。'));
+      var row = el('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+      var opts = [['关', '关'], ['AI网站', 'AI 网站先走固定出口'], ['日常全部', '日常全部先走固定出口']];
+      var btns = opts.map(function (o) {
+        var b = el('button', '', o[1]); b.type = 'button'; b.dataset.scope = o[0];
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false'); b.disabled = true;
+        b.style.cssText = 'border:1.5px solid #cbd5e1;background:#fff;color:#1e293b;border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer';
+        row.appendChild(b); return b;
+      });
+      text.appendChild(row); line.appendChild(text); wrap.appendChild(line);
+      var cur = '关';
+      function paint() { btns.forEach(function (b) {
+        var on = b.dataset.scope === cur;
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.style.background = on ? 'linear-gradient(135deg,#ff9a3d,#f97316)' : '#fff';
+        b.style.color = on ? '#fff' : '#1e293b';
+        b.style.borderColor = on ? '#f97316' : '#cbd5e1';
+      }); }
+      paint();
+      return { line: line, btns: btns,
+        get value() { return cur; },
+        set value(v) { if (SCOPE_VALUES.indexOf(v) >= 0) { cur = v; paint(); } },
+        get disabled() { return btns[0].disabled; },
+        set disabled(v) { btns.forEach(function (b) { b.disabled = !!v; }); } };
+    })();
     var alertKeep = makeSwitch('proxyipAlertKeepSwitch', '单个网站拒绝不换固定 IP（默认开）',
       '开：某个网站拒绝这颗固定 IP，只这一次改走备份，固定 IP 不换——一个网站不喜欢它，不代表它坏了。真连不上才换。关：被拒绝就算它坏了，马上换备份，旧的放到最后。');
     var aaaaBlock = makeSwitch('proxyipAaaaBlockSwitch', '堵住 IPv6 出口（默认开）',
@@ -47583,14 +47635,37 @@
     var note = el('span', 'pxs-note', '开关读取中…'); wrap.appendChild(note);
     section.appendChild(wrap);
     var saving = false;
+    var scopeSupported = false;
     function load() {
-      return fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function (cfg) {
-          var st = readSwitchState(cfg);
-          pin.checked = st.pin; daily.checked = st.daily; alertKeep.checked = st.alertKeep; aaaaBlock.checked = st.aaaaBlock;
-          pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false;
-          note.textContent = '四个开关点一下就自动保存，不用点上面的保存键（那个键只管备选池输入框）。保存后等几分钟同步完再测（刚改完就测，出口可能还是旧的），不用更新订阅。';
+      /* 认版本：pin.json 开关带先走范围才是新版 Worker，显示三档；
+       * 拉不到/没有这个字段就照旧显示老开关，绝不显示假档。 */
+      var capP = fetch('/admin/pin.json?_t=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          if (r.redirected || ct.indexOf('json') === -1) return null;
+          return r.json();
+        })
+        .then(function (d) { return scopeSupportedByPin(d); })
+        .catch(function () { return false; });
+      return Promise.all([
+        fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+        capP
+      ]).then(function (out) {
+          var cfg = out[0]; scopeSupported = out[1];
+          var st = readSwitchState(cfg, scopeSupported);
+          pin.checked = st.pin; daily.checked = st.daily; scopeCtl.value = st.scope;
+          alertKeep.checked = st.alertKeep; aaaaBlock.checked = st.aaaaBlock;
+          daily.line.style.display = scopeSupported ? 'none' : '';
+          scopeCtl.line.style.display = scopeSupported ? '' : 'none';
+          if (scopeSupported) pin.hint.textContent =
+            '选一颗美国 IP 当固定出口，AI 看到的就是美国。它坏了，自动换备选池（备份）里的，并记住新的一颗。关掉就回到原版轮着用，下面「先走范围」也不生效。';
+          pin.disabled = false; daily.disabled = false; scopeCtl.disabled = false;
+          alertKeep.disabled = false; aaaaBlock.disabled = false;
+          note.textContent = (scopeSupported
+            ? '开关和先走范围点一下就自动保存'
+            : '四个开关点一下就自动保存') +
+            '，不用点上面的保存键（那个键只管备选池输入框）。保存后等几分钟同步完再测（刚改完就测，出口可能还是旧的），不用更新订阅。';
           return cfg;
         });
     }
@@ -47749,14 +47824,16 @@
     load().then(function (cfg) { loadPin(cfg && cfg.反代 ? cfg.反代.PROXYIP : ''); }).catch(function (e) {
       note.textContent = '开关没读出来（' + e.message + '），配置没改，刷新面板重试。';
     });
-    function save(changed) {
+    function save(changed, prevScope) {
       if (saving) return;
-      saving = true; pin.disabled = true; daily.disabled = true; alertKeep.disabled = true; aaaaBlock.disabled = true;
-      var wantPin = pin.checked, wantDaily = daily.checked, wantAlertKeep = alertKeep.checked, wantAaaaBlock = aaaaBlock.checked;
+      saving = true; pin.disabled = true; daily.disabled = true; scopeCtl.disabled = true; alertKeep.disabled = true; aaaaBlock.disabled = true;
+      var wantPin = pin.checked, wantScope = scopeSupported ? scopeCtl.value : null,
+        wantDaily = scopeSupported ? wantScope !== '关' : daily.checked,
+        wantAlertKeep = alertKeep.checked, wantAaaaBlock = aaaaBlock.checked;
       fetch('/admin/config.json?_t=' + Date.now(), { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (cfg) {
-          applySwitchState(cfg, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock);
+          applySwitchState(cfg, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock, wantScope);
           return fetch('/admin/config.json', { method: 'POST',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) })
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return cfg; });
@@ -47766,11 +47843,15 @@
             .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
         })
         .then(function (cfg) {
-          var st = readSwitchState(cfg);
-          if (st.pin !== wantPin || st.daily !== wantDaily || st.alertKeep !== wantAlertKeep || st.aaaaBlock !== wantAaaaBlock) throw new Error('回读不一致');
-          syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock);
+          var st = readSwitchState(cfg, scopeSupported);
+          if (st.pin !== wantPin || st.daily !== wantDaily ||
+              (scopeSupported && st.scope !== wantScope) ||
+              st.alertKeep !== wantAlertKeep || st.aaaaBlock !== wantAaaaBlock) throw new Error('回读不一致');
+          syncSwitchToCurrent(global, wantPin, wantDaily, wantAlertKeep, wantAaaaBlock, wantScope);
           note.textContent = '已保存：坏了自动换备份' + (wantPin ? '开' : '关') +
-            '、日常先走固定出口' + (wantDaily ? '开' : '关') +
+            (scopeSupported
+              ? '、先走范围：' + (wantScope === '关' ? '关' : wantScope === 'AI网站' ? 'AI 网站先走固定出口' : '日常全部先走固定出口')
+              : '、日常先走固定出口' + (wantDaily ? '开' : '关')) +
             '、单个网站拒绝不换固定 IP' + (wantAlertKeep ? '开' : '关') +
             '、堵住 IPv6 出口' + (wantAaaaBlock ? '开' : '关') +
             '，最长约 60 秒生效，不用更新订阅。';
@@ -47778,14 +47859,19 @@
         .catch(function (e) {
           note.textContent = '开关没保存上（' + e.message + '），正在恢复成线上实际的样子…';
           return load().catch(function () {
-            changed.checked = !changed.checked;
+            if (changed === scopeCtl && prevScope) scopeCtl.value = prevScope;
+            else if (changed && 'checked' in changed) changed.checked = !changed.checked;
             note.textContent = '开关没保存上，已恢复原样，线上配置没确认改动。';
           });
         })
-        .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false; });
+        .finally(function () { saving = false; pin.disabled = false; daily.disabled = false; scopeCtl.disabled = false; alertKeep.disabled = false; aaaaBlock.disabled = false; });
     }
     pin.btn.onclick = function () { if (!saving) { pin.checked = !pin.checked; save(pin); } };
     daily.btn.onclick = function () { if (!saving) { daily.checked = !daily.checked; save(daily); } };
+    scopeCtl.btns.forEach(function (b) { b.onclick = function () {
+      if (saving || scopeCtl.value === b.dataset.scope) return;
+      var prev = scopeCtl.value; scopeCtl.value = b.dataset.scope; save(scopeCtl, prev);
+    }; });
     alertKeep.btn.onclick = function () { if (!saving) { alertKeep.checked = !alertKeep.checked; save(alertKeep); } };
     aaaaBlock.btn.onclick = function () { if (!saving) { aaaaBlock.checked = !aaaaBlock.checked; save(aaaaBlock); } };
   }
